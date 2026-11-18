@@ -2,11 +2,12 @@
 
 給 Claude Code 用的 Agent Skills 倉庫。
 
-目前收錄三個技能：
+目前收錄四個技能：
 
 - **[create-agents](skills/create-agents/)** — 把工時估算表轉成該專案專用的 `AGENTS.md` 與 `progress.md`，並補一份 `CLAUDE.md`（匯入 `AGENTS.md`）讓 Claude Code 也讀得到同一份邊界。
 - **[read-excel](skills/read-excel/)** — 快速、唯讀讀取任意 .xlsx／.xlsm 檔案內容，`create-agents` 讀取非工時估算表結構的 Excel 檔案時會用到，安裝 `create-agents` 時會一併安裝。
-- **[freedom-report](skills/freedom-report/)** — 用自由系統的官方簡報模板產出 PPTX，帶公司配色/字型/頁尾頁碼，以及一整套可重複使用的 IT/網路圖示與兩張拓樸圖範例，用來畫架構圖。與前兩個技能各自獨立，需要另外安裝。
+- **[create-todo](skills/create-todo/)** — 盤點／健檢做完後，把盤點文件裡的建議、限制說明、待確認事項，以及 `progress.md` 上延後的項次，整理成沿用原工時估算表版式的待辦清單 xlsx，可直接當下一階段的報價草稿，也能再餵回 `create-agents`。
+- **[freedom-reports](skills/freedom-reports/)** — 用自由系統的官方簡報模板產出 PPTX，帶公司配色/字型/頁尾頁碼，以及一整套可重複使用的 IT/網路圖示與兩張拓樸圖範例，用來畫架構圖。與其他技能各自獨立，需要另外安裝。
 
 ---
 
@@ -62,13 +63,54 @@ python skills/read-excel/scripts/read_excel.py <file.xlsx> --format json --out o
 
 ---
 
-## freedom-report
+## create-todo
+
+### 解決什麼問題
+
+唯讀盤點做完，客戶真正要問的是「那接下來要做什麼、要花多少時間」。盤點文件裡的建議散落在各項次，直接丟給客戶看不出工作量，也沒辦法拿去報價。
+
+`create-todo` 把這些建議轉成一份**跟原工時估算表同一個版式**的 xlsx：同樣的欄位、字型、框線、合併分類、黃底小計列與 `SUM` 公式、總計列。客戶和業務本來就看得懂這個版式，`create-agents` 的 `read_estimate.py` 也讀得懂——客戶同意後，這份待辦清單就能直接當下一個專案的估算表：
+
+```
+工時估算表 ──create-agents──▶ AGENTS.md / progress.md ──盤點──▶ doc/ 盤點文件 ──create-todo──▶ 待辦清單 xlsx（下一階段估算表）
+```
+
+兩個原則：
+
+- **每一列都要能指回盤點文件的某一段**，沒有出處的事不加。
+- **這是建議，不是已執行的事**——Notes 工作表會明寫盤點期間未做任何變更、是否執行由客戶決定。
+
+### 產出內容
+
+- **分類**：每個產生建議的盤點項次一類（如「2. Blob Versioning 啟用（承盤點 1.4）」），類內依高／中／低優先拆項；另有「待客戶確認事項」與「原估算延後項目」兩類，`progress.md` 上沒做完的項次不會被漏掉。
+- **作業數量**＝涉及的帳戶／主機／share 數，由程式從盤點文件抽出並驗證筆數，不手打。
+- **工時**（使用者要求時才填）：以資深工程師估、單位分鐘、填在 L2，`L2 = 作業數量 × 單位工時` 用公式，數量改了工時跟著變；估算依據另列在 Notes。
+- **Notes 工作表**：來源、聲明、工時假設與「工時估算依據」表。
+
+### 直接跑腳本
+
+```bash
+# 依規格檔套用範本版式產出待辦清單（規格格式見 references/spec-format.md）
+python skills/create-todo/scripts/build_todo.py --template context/<proj>-task.xlsx --spec spec.json --out doc/<proj>-todo.xlsx
+
+# 檢查：註解、工作表名、機敏字與 GUID、數量與清單筆數、小計／總計驗算（有 LibreOffice 時另做公式重算）
+python skills/create-todo/scripts/check_todo.py doc/<proj>-todo.xlsx --list-label 帳戶
+
+# 確認能被當估算表讀回
+python skills/create-agents/scripts/read_estimate.py doc/<proj>-todo.xlsx --format md
+```
+
+細節與分類規則見 [skills/create-todo/SKILL.md](skills/create-todo/SKILL.md)。
+
+---
+
+## freedom-reports
 
 ### 解決什麼問題
 
 python-pptx 沒辦法合併兩個 `.pptx` 檔案，也沒辦法把一份簡報的佈景主題／版面配置複製到另一份空白簡報裡。要讓輸出的簡報帶有自由系統的配色、字型、頁尾頁碼，唯一的辦法是**從模板檔案本身的副本開始改**，而不是造一份空白簡報再想辦法把主題套進去。
 
-`freedom-report` 就是圍繞這個限制設計的：它把 `assets/自由系統簡報模板_2021.pptx`（公司真實的模板檔）當作起點，附上一批小工具去複製版型、複製投影片、複製單一圖案（像圖示庫裡的伺服器／防火牆圖示），而不是要求每次手刻文字框或重畫圖示。
+`freedom-reports` 就是圍繞這個限制設計的：它把 `assets/自由系統簡報模板_2021.pptx`（公司真實的模板檔）當作起點，附上一批小工具去複製版型、複製投影片、複製單一圖案（像圖示庫裡的伺服器／防火牆圖示），而不是要求每次手刻文字框或重畫圖示。
 
 模板本身有兩層可用資源：
 
@@ -84,12 +126,12 @@ list_slides('自由系統簡報模板_2021.pptx')
 "
 ```
 
-細節與工作流程見 [skills/freedom-report/SKILL.md](skills/freedom-report/SKILL.md)，各頁投影片/layout 對照表見 [skills/freedom-report/references/template_map.md](skills/freedom-report/references/template_map.md)。
+細節與工作流程見 [skills/freedom-reports/SKILL.md](skills/freedom-reports/SKILL.md)，各頁投影片/layout 對照表見 [skills/freedom-reports/references/template_map.md](skills/freedom-reports/references/template_map.md)。
 
 安裝：
 
 ```bash
-npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-report
+npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-reports
 ```
 
 ---
@@ -104,16 +146,22 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s create-agents,rea
 
 `-s create-agents,read-excel` 確保兩個技能一起裝進來——`create-agents` 讀取非估算表結構的 Excel 檔案時會呼叫 `read-excel`，少裝了會在執行到那一步時失敗。安裝到 `~/.claude/skills/`，之後要更新重跑同一行即可。
 
+要用 `create-todo` 的話一起裝 `create-agents` 與 `read-excel`——它用 `read-excel` 看範本結構，最後再用 `create-agents` 的 `read_estimate.py` 確認產出能被讀回成估算表：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s create-agents,read-excel,create-todo
+```
+
 只想單獨試 `read-excel`（跟工時估算表無關的場合也能用）可以只裝它：
 
 ```bash
 npx skills add https://github.com/joshlee1127/my-skills.git -s read-excel
 ```
 
-`freedom-report` 跟前兩者無關，需要另外裝：
+`freedom-reports` 跟其他技能無關，需要另外裝：
 
 ```bash
-npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-report
+npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-reports
 ```
 
 ### 方法 2：clone + 符號連結
@@ -134,8 +182,11 @@ New-Item -ItemType SymbolicLink `
   -Path "$env:USERPROFILE\.claude\skills\read-excel" `
   -Target "<clone 路徑>\skills\read-excel"
 New-Item -ItemType SymbolicLink `
-  -Path "$env:USERPROFILE\.claude\skills\freedom-report" `
-  -Target "<clone 路徑>\skills\freedom-report"
+  -Path "$env:USERPROFILE\.claude\skills\create-todo" `
+  -Target "<clone 路徑>\skills\create-todo"
+New-Item -ItemType SymbolicLink `
+  -Path "$env:USERPROFILE\.claude\skills\freedom-reports" `
+  -Target "<clone 路徑>\skills\freedom-reports"
 ```
 
 **macOS / Linux**：
@@ -143,7 +194,8 @@ New-Item -ItemType SymbolicLink `
 ```bash
 ln -s "$(pwd)/skills/create-agents" ~/.claude/skills/create-agents
 ln -s "$(pwd)/skills/read-excel" ~/.claude/skills/read-excel
-ln -s "$(pwd)/skills/freedom-report" ~/.claude/skills/freedom-report
+ln -s "$(pwd)/skills/create-todo" ~/.claude/skills/create-todo
+ln -s "$(pwd)/skills/freedom-reports" ~/.claude/skills/freedom-reports
 ```
 
 ### 方法 3：直接複製
@@ -151,19 +203,20 @@ ln -s "$(pwd)/skills/freedom-report" ~/.claude/skills/freedom-report
 不想處理符號連結權限就複製資料夾：
 
 ```bash
-cp -r skills/create-agents skills/read-excel skills/freedom-report ~/.claude/skills/
+cp -r skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports ~/.claude/skills/
 ```
 
 ### 需求
 
 - **Claude Code**（技能本體）
-- **Python 3.8+** 與 **openpyxl**（解析 xlsx 用，`create-agents`／`read-excel` 需要）：
+- **Python 3.8+** 與 **openpyxl**（讀寫 xlsx 用，`create-agents`／`read-excel`／`create-todo` 需要）：
 
 ```bash
 pip install openpyxl
 ```
 
-- **python-pptx**（`freedom-report` 需要，讀寫模板 pptx 用）：
+- **LibreOffice**（選用，`create-todo` 的檢查腳本用來重算公式；沒裝會略過這項檢查）
+- **python-pptx**（`freedom-reports` 需要，讀寫模板 pptx 用）：
 
 ```bash
 pip install python-pptx
@@ -250,7 +303,14 @@ my-skills/
 │   ├── SKILL.md                      # 唯讀讀取任意 .xlsx／.xlsm，不假設表格結構
 │   └── scripts/
 │       └── read_excel.py             # 列工作表 / 傾印內容（md／json）/ 展開合併儲存格
-├── skills/freedom-report/
+├── skills/create-todo/
+│   ├── SKILL.md                      # 盤點建議 → 待辦清單 xlsx（估算表版式）的流程與分類規則
+│   ├── scripts/
+│   │   ├── build_todo.py             # spec.json + 範本估算表 → 待辦清單 xlsx（樣式、合併、小計公式、Notes）
+│   │   └── check_todo.py             # 交付前檢查（機敏字、數量、小計／總計驗算、LibreOffice 重算）
+│   └── references/
+│       └── spec-format.md            # spec.json 格式與從盤點文件抽取成員清單的範例
+├── skills/freedom-reports/
 │   ├── SKILL.md                      # 從模板副本產出 PPTX 的工作流程
 │   ├── scripts/
 │   │   └── deck_utils.py             # list_layouts / list_slides / find_layout / duplicate_slide / copy_shape 等
@@ -258,8 +318,14 @@ my-skills/
 │   │   └── template_map.md           # 模板 6 頁既有投影片 + 常用 layout 名稱對照
 │   └── assets/
 │       └── 自由系統簡報模板_2021.pptx  # 公司官方模板（只複製，不直接編輯）
-├── output/                           # 範例估算表
+├── examples/
+│   └── AWS健檢工時估算(範例假資料).xlsx  # 可直接試跑的假資料估算表
+├── output/                           # 本機產出（不進版控）
 └── context/                          # 專案來源資料（不進版控）
 ```
 
-`output/AWS健檢工時估算(範例假資料).xlsx` 是一份可以直接拿來試跑的假資料估算表。
+想先試跑不必準備真實估算表，直接用 `examples/AWS健檢工時估算(範例假資料).xlsx`：
+
+```bash
+python skills/create-agents/scripts/read_estimate.py "examples/AWS健檢工時估算(範例假資料).xlsx" --format md
+```

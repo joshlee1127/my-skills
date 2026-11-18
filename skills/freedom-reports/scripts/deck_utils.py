@@ -2,7 +2,7 @@
 Shared helpers for building decks from the Freedom Systems (自由系統) template.
 
 Always start from a COPY of assets/自由系統簡報模板_2021.pptx — never edit the
-original in place, and never edit the copy inside ~/.claude/skills/freedom-report/
+original in place, and never edit the copy inside ~/.claude/skills/freedom-reports/
 itself. Copy it into the working/output directory first, then operate on that copy.
 
 Usage is via import from other scripts in this folder, e.g.:
