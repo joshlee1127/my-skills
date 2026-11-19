@@ -2,12 +2,37 @@
 
 給 Claude Code 用的 Agent Skills 倉庫。
 
-目前收錄四個技能：
+目前收錄五個技能：
 
+- **[create-estimate](skills/create-estimate/)** — 把任何條列式的工作項目（會議記錄、Email、客戶需求、訊息）整理成 `create-agents` 讀得懂的標準工時估算表（markdown 或 xlsx），產出後自動用 `read_estimate.py` 讀回驗證。只做格式轉換，不新增項目、不自己編數量／工時／驗收。
 - **[create-agents](skills/create-agents/)** — 把工時估算表轉成該專案專用的 `AGENTS.md` 與 `progress.md`，並補一份 `CLAUDE.md`（匯入 `AGENTS.md`）讓 Claude Code 也讀得到同一份邊界。
 - **[read-excel](skills/read-excel/)** — 快速、唯讀讀取任意 .xlsx／.xlsm 檔案內容，`create-agents` 讀取非工時估算表結構的 Excel 檔案時會用到，安裝 `create-agents` 時會一併安裝。
 - **[create-todo](skills/create-todo/)** — 盤點／健檢做完後，把盤點文件裡的建議、限制說明、待確認事項，以及 `progress.md` 上延後的項次，整理成沿用原工時估算表版式的待辦清單 xlsx，可直接當下一階段的報價草稿，也能再餵回 `create-agents`。
 - **[freedom-reports](skills/freedom-reports/)** — 用自由系統的官方簡報模板產出 PPTX，帶公司配色/字型/頁尾頁碼，以及一整套可重複使用的 IT/網路圖示與兩張拓樸圖範例，用來畫架構圖。與其他技能各自獨立，需要另外安裝。
+
+---
+
+## create-estimate
+
+### 解決什麼問題
+
+`create-agents` 要的是一份估算表，但實務上拿到的常常是一段會議記錄、一封信、一串訊息。`create-estimate` 把這些條列式的工作項目整理成標準估算表，接上整條流程：
+
+```
+零散工作清單 ──create-estimate──▶ context/<proj>-task.md／.xlsx ──create-agents──▶ AGENTS.md / progress.md ──▶ …
+```
+
+它是**格式轉換，不是需求擴寫**：一條來源就是一個作業項目、保留原本用詞；數量、工時、驗收項目來源沒寫就留空——估算表上的每一條都會變成代理人被授權做的事，多寫一條就是多授權一件事。驗收項目可以依字面擬「候選」，但只有使用者確認過的才會寫進檔案。
+
+### 直接跑腳本
+
+```bash
+# 規格格式見 skills/create-estimate/references/spec-format.md；輸出格式依副檔名決定
+python skills/create-estimate/scripts/build_estimate.py --spec spec.json --out context/<proj>-task.md
+python skills/create-estimate/scripts/build_estimate.py --spec spec.json --out context/<proj>-task.xlsx
+```
+
+產出後腳本會自動用 `create-agents` 的 `read_estimate.py` 讀回，核對項次一致並印出警告（例如哪些項目還沒有驗收項目）。
 
 ---
 
@@ -160,6 +185,12 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s create-agents,rea
 npx skills add https://github.com/joshlee1127/my-skills.git -s create-agents,read-excel,create-todo
 ```
 
+手上只有零散的工作清單、還沒有估算表時，加裝 `create-estimate`——它產出估算表後會用 `create-agents` 的 `read_estimate.py` 讀回驗證，所以要一起裝：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s create-estimate,create-agents,read-excel
+```
+
 只想單獨試 `read-excel`（跟工時估算表無關的場合也能用）可以只裝它：
 
 ```bash
@@ -300,6 +331,12 @@ csv 或格式古怪到解不動的表，技能會改用人工整理，但仍會�
 
 ```
 my-skills/
+├── skills/create-estimate/
+│   ├── SKILL.md                      # 條列工作項目 → 標準估算表：對應規則、確認輪、不擴寫原則
+│   ├── scripts/
+│   │   └── build_estimate.py         # spec.json → 估算表 md／xlsx（11 欄版式），並用 read_estimate.py 讀回驗證
+│   └── references/
+│       └── spec-format.md            # spec.json 格式與輸出對照
 ├── skills/create-agents/
 │   ├── SKILL.md                      # 主流程（9 步）+ 欄位→節次對照 + 交付前檢查
 │   ├── scripts/
@@ -330,13 +367,37 @@ my-skills/
 │   └── assets/
 │       └── 自由系統簡報模板_2021.pptx  # 公司官方模板（只複製，不直接編輯）
 ├── examples/
-│   └── AWS健檢工時估算(範例假資料).xlsx  # 可直接試跑的假資料估算表
+│   ├── AWS健檢工時估算(範例假資料).xlsx  # 可直接試跑的假資料估算表（xlsx）
+│   └── Azure儲存體健檢工時估算(範例假資料).md  # 同上（markdown 格式）
+├── tests/
+│   └── test_skills.py                # 四個技能腳本的冒煙測試（只用 examples/ 假資料）
 ├── output/                           # 本機產出（不進版控）
 └── context/                          # 專案來源資料（不進版控）
 ```
 
-想先試跑不必準備真實估算表，直接用 `examples/AWS健檢工時估算(範例假資料).xlsx`：
+想先試跑不必準備真實估算表，直接用 `examples/` 下的假資料（xlsx 與 markdown 各一份）：
 
 ```bash
 python skills/create-agents/scripts/read_estimate.py "examples/AWS健檢工時估算(範例假資料).xlsx" --format md
+python skills/create-agents/scripts/read_estimate.py "examples/Azure儲存體健檢工時估算(範例假資料).md" --format md
 ```
+
+## 測試
+
+改完任何一支腳本，在 repo 根目錄跑一次：
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+只用標準函式庫，以 CLI 呼叫各腳本（測的就是代理人實際會下的指令），約 7 秒。涵蓋：
+
+- `read_estimate.py`：xlsx／md 範例解析、md 欄名寫錯或沒寫欄名時收進 `extra` 並示警、總計列不蓋掉小計
+- `init_progress.py`：展開列數、重跑保留狀態、估算表刪掉的項目移到「估算表已無此項」
+- `build_todo.py`／`check_todo.py`：md 與 xlsx 產出後能通過檢查並被讀回成估算表、數字被改壞時檢查會 FAIL、格式不符／數量與清單不一致／項次重複時拒絕產出
+- `build_estimate.py`：md 與 xlsx 產出後能被讀回成估算表、沒寫的數量不會被補、重複項次／非數字數量／帳密值會被擋下
+- `read_excel.py`：列工作表、傾印 JSON
+- `deck_utils.py`：在模板副本上複製、新增、刪除投影片後存檔重開（沒裝 python-pptx 時自動略過）
+
+需要 openpyxl；`check_todo.py` 找得到 LibreOffice 時會順便跑公式重算，找不到只會是 WARN、不影響測試結果。
+測試只讀 `examples/` 的假資料，不讀 `context/`——那是客戶資料、不進版控，CI 或別人 clone 下來也跑得動。

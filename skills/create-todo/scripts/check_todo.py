@@ -79,7 +79,8 @@ def check_markdown(path, label):
     qty_re = re.compile(r"^-\s*作業數量\s*[：:]\s*([\d,.]+)")
     unit_min_re = re.compile(r"^-\s*(L\d)作業時間\s*[：:]\s*([\d,.]+)")
     total_re = re.compile(r"^-\s*(L\d)\s*[：:]\s*([\d,.]+)")
-    member_re = re.compile(r"^\s+-\s*" + re.escape(label) + r"\s*[：:]\s*(.+)$")
+    # 成員清單可能是下一層條列「  - 帳戶：a、b」，也可能（備註只有這一行時）是「- 項目備註：帳戶：a、b」
+    member_re = re.compile(r"^-\s*(?:項目備註\s*[：:]\s*)?" + re.escape(label) + r"\s*[：:]\s*(.+)$")
 
     mism, calc_err, n_items = [], [], 0
     cur, item = {}, None
@@ -137,7 +138,7 @@ def check_markdown(path, label):
         m = total_re.match(s)
         if m:
             item["total"][m.group(1)] = float(m.group(2).replace(",", ""))
-        m = member_re.match(line)
+        m = member_re.match(s)
         if m:
             item["members"] = len([x for x in m.group(1).split("、") if x.strip()])
     close_item()
