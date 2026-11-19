@@ -7,8 +7,8 @@
 - **[create-estimate](skills/create-estimate/)** — 把任何條列式的工作項目（會議記錄、Email、客戶需求、訊息）整理成 `create-agents` 讀得懂的標準工時估算表（markdown 或 xlsx），產出後自動用 `read_estimate.py` 讀回驗證。只做格式轉換，不新增項目、不自己編數量／工時／驗收。
 - **[create-agents](skills/create-agents/)** — 把工時估算表轉成該專案專用的 `AGENTS.md` 與 `progress.md`，並補一份 `CLAUDE.md`（匯入 `AGENTS.md`）讓 Claude Code 也讀得到同一份邊界。
 - **[read-excel](skills/read-excel/)** — 快速、唯讀讀取任意 .xlsx／.xlsm 檔案內容，`create-agents` 讀取非工時估算表結構的 Excel 檔案時會用到，安裝 `create-agents` 時會一併安裝。
-- **[create-todo](skills/create-todo/)** — 盤點／健檢做完後，把盤點文件裡的建議、限制說明、待確認事項，以及 `progress.md` 上延後的項次，整理成沿用原工時估算表版式的待辦清單 xlsx，可直接當下一階段的報價草稿，也能再餵回 `create-agents`。
-- **[freedom-reports](skills/freedom-reports/)** — 用自由系統的官方簡報模板產出 PPTX，帶公司配色/字型/頁尾頁碼，以及一整套可重複使用的 IT/網路圖示與兩張拓樸圖範例，用來畫架構圖。與其他技能各自獨立，需要另外安裝。
+- **[create-todo](skills/create-todo/)** — 盤點／健檢做完後，把盤點文件裡的建議、限制說明、待確認事項，以及 `progress.md` 上延後的項次，整理成沿用原工時估算表版式的待辦清單（原表 xlsx 就出 xlsx、markdown 就出 markdown），可直接當下一階段的報價草稿，也能再餵回 `create-agents`。
+- **[freedom-reports](skills/freedom-reports/)** — 用自由系統的官方簡報模板產出 PPTX，帶公司配色/字型/頁尾頁碼，以及一整套可重複使用的 IT/網路圖示與兩張拓樸圖範例，用來畫架構圖；也能把 `create-agents` 流程的盤點成果（`doc/`、`progress.md`）做成健檢報告簡報。腳本與其他技能互不依賴，需要另外安裝。
 
 ---
 
@@ -44,7 +44,7 @@ python skills/create-estimate/scripts/build_estimate.py --spec spec.json --out c
 
 這個技能把估算表翻譯成代理人的執行邊界：每一條規則都要能指回估算表的某一列，指不回去就不寫。
 
-估算表可以是 **xlsx** 或 **markdown**（`## 分類`／`### 項次 作業項目`／`- 欄名：值` 條列，範例見 `skills/create-agents/SKILL.md` 步驟 1），腳本依副檔名自動判斷。
+估算表可以是 **xlsx** 或 **markdown**（`## 分類`／`### 項次 作業項目`／`- 欄名：值` 條列，範例見 `skills/create-agents/references/estimate-input.md`），腳本依副檔名自動判斷。
 
 ### 產出兩份檔案
 
@@ -100,6 +100,7 @@ python skills/read-excel/scripts/read_excel.py <file.xlsx> --format json --out o
 
 ```
 工時估算表 ──create-agents──▶ AGENTS.md / progress.md ──盤點──▶ doc/ 盤點文件 ──create-todo──▶ 待辦清單 xlsx（下一階段估算表）
+                                                                       └──freedom-reports──▶ 健檢報告簡報 pptx
 ```
 
 原估算表是 **markdown** 時，待辦清單也產出成同一套 markdown 估算表格式（`doc/<proj>-todo.md`），一樣能直接餵回 `create-agents`；Notes 工作表的內容改放在檔尾的「## 附註」。
@@ -122,13 +123,11 @@ python skills/read-excel/scripts/read_excel.py <file.xlsx> --format json --out o
 # 依規格檔套用範本版式產出待辦清單（規格格式見 references/spec-format.md）
 python skills/create-todo/scripts/build_todo.py --template context/<proj>-task.xlsx --spec spec.json --out doc/<proj>-todo.xlsx
 
-# 檢查：註解、工作表名、機敏字與 GUID、數量與清單筆數、小計／總計驗算（有 LibreOffice 時另做公式重算）
+# 檢查：註解、工作表名、機敏字與 GUID、數量與清單筆數、小計／總計驗算（有 LibreOffice 時另做公式重算），
+# 最後自動找 create-agents 的 read_estimate.py 讀回，確認能當下一期估算表（找不到只會 WARN）
 python skills/create-todo/scripts/check_todo.py doc/<proj>-todo.xlsx --list-label 帳戶
 
-# 確認能被當估算表讀回
-python skills/create-agents/scripts/read_estimate.py doc/<proj>-todo.xlsx --format md
-
-# 原估算表是 markdown：--out 用 .md，不需要 --template；檢查與讀回指令相同
+# 原估算表是 markdown：--out 用 .md，不需要 --template；檢查指令相同
 python skills/create-todo/scripts/build_todo.py --spec spec.json --out doc/<proj>-todo.md
 python skills/create-todo/scripts/check_todo.py doc/<proj>-todo.md --list-label 帳戶
 ```
@@ -159,7 +158,7 @@ list_slides('自由系統簡報模板_2021.pptx')
 "
 ```
 
-細節與工作流程見 [skills/freedom-reports/SKILL.md](skills/freedom-reports/SKILL.md)，各頁投影片/layout 對照表見 [skills/freedom-reports/references/template_map.md](skills/freedom-reports/references/template_map.md)。
+細節與工作流程見 [skills/freedom-reports/SKILL.md](skills/freedom-reports/SKILL.md)，各頁投影片/layout 對照表與模板更新方式見 [skills/freedom-reports/references/template_map.md](skills/freedom-reports/references/template_map.md)，從盤點文件做健檢報告簡報見 [skills/freedom-reports/references/from-inventory-docs.md](skills/freedom-reports/references/from-inventory-docs.md)。
 
 安裝：
 
@@ -215,6 +214,9 @@ git clone https://github.com/joshlee1127/my-skills.git
 
 ```powershell
 New-Item -ItemType SymbolicLink `
+  -Path "$env:USERPROFILE\.claude\skills\create-estimate" `
+  -Target "<clone 路徑>\skills\create-estimate"
+New-Item -ItemType SymbolicLink `
   -Path "$env:USERPROFILE\.claude\skills\create-agents" `
   -Target "<clone 路徑>\skills\create-agents"
 New-Item -ItemType SymbolicLink `
@@ -231,6 +233,7 @@ New-Item -ItemType SymbolicLink `
 **macOS / Linux**：
 
 ```bash
+ln -s "$(pwd)/skills/create-estimate" ~/.claude/skills/create-estimate
 ln -s "$(pwd)/skills/create-agents" ~/.claude/skills/create-agents
 ln -s "$(pwd)/skills/read-excel" ~/.claude/skills/read-excel
 ln -s "$(pwd)/skills/create-todo" ~/.claude/skills/create-todo
@@ -242,7 +245,7 @@ ln -s "$(pwd)/skills/freedom-reports" ~/.claude/skills/freedom-reports
 不想處理符號連結權限就複製資料夾：
 
 ```bash
-cp -r skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports ~/.claude/skills/
+cp -r skills/create-estimate skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports ~/.claude/skills/
 ```
 
 ### 需求
@@ -338,11 +341,13 @@ my-skills/
 │   └── references/
 │       └── spec-format.md            # spec.json 格式與輸出對照
 ├── skills/create-agents/
-│   ├── SKILL.md                      # 主流程（9 步）+ 欄位→節次對照 + 交付前檢查
+│   ├── SKILL.md                      # 主流程（8 步）+ 欄位→節次對照 + 交付前檢查
 │   ├── scripts/
 │   │   ├── read_estimate.py          # 估算表（xlsx／md）→ JSON / 大綱（工時估算表專用，懂欄位語意）
 │   │   └── init_progress.py          # 估算表 → progress.md（可安全重跑）
 │   ├── references/
+│   │   ├── estimate-input.md         # 估算表輸入格式（xlsx／md）、warnings 處理、非標準來源
+│   │   ├── clarifying-questions.md   # 追問協議：事實自己查、只問決策、一輪問完
 │   │   ├── agents-md-sections.md     # 12 節逐節撰寫指引，含好／壞對照
 │   │   └── skill-mapping.md          # §3 技能對應原則
 │   └── assets/
@@ -363,7 +368,8 @@ my-skills/
 │   ├── scripts/
 │   │   └── deck_utils.py             # list_layouts / list_slides / find_layout / duplicate_slide / copy_shape 等
 │   ├── references/
-│   │   └── template_map.md           # 模板 6 頁既有投影片 + 常用 layout 名稱對照
+│   │   ├── template_map.md           # 模板 6 頁既有投影片 + 常用 layout 名稱 + 版本與更新方式
+│   │   └── from-inventory-docs.md    # 盤點文件（doc/、progress.md）→ 健檢報告簡報
 │   └── assets/
 │       └── 自由系統簡報模板_2021.pptx  # 公司官方模板（只複製，不直接編輯）
 ├── examples/

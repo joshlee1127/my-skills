@@ -139,6 +139,21 @@ class ReadEstimateTest(TempDirCase):
         self.assertEqual(data["categories"][0]["hours"], {"工時": "3 小時"})
 
 
+    def test_md_soft_wrapped_lines_join_previous_value(self):
+        src = self.write("wrap.md", "\n".join([
+            "# T", "", "## 1. A", "", "### 1.1 x",
+            "- 驗收項目：每個帳戶都標明是否", "  啟用診斷 Log",
+            "- 項目備註：", "  - 使用 Azure", "    Portal 查詢", "  - 第二點",
+            "- 工時：2 小時", "  （含整理）", "",
+        ]))
+        data = self.estimate(src)
+        it = items_of(data)[0]
+        self.assertEqual(it["acceptance"], ["每個帳戶都標明是否啟用診斷 Log"])
+        self.assertEqual(it["note"], ["使用 Azure Portal 查詢", "第二點"])
+        self.assertEqual(it["hours"], {"工時": "2 小時（含整理）"})
+        self.assertEqual(data["warnings"], [])
+
+
 class InitProgressTest(TempDirCase):
     def test_expands_every_item(self):
         progress = self.path("progress.md")
@@ -191,6 +206,7 @@ class CreateTodoTest(TempDirCase):
         self.ok(BUILD_TODO, "--spec", self.spec, "--out", out)
         check = self.ok(CHECK_TODO, out)
         self.assertIn("總計 330 分鐘", check)
+        self.assertIn("[OK] 讀回成估算表", check)   # check_todo 自己找到 create-agents 並讀回
         data = self.assert_reads_back(out)
         # 小計：120 + 3×10 = 150；180。總計行不能蓋掉第二類的小計。
         self.assertEqual([c["hours"] for c in data["categories"]],
@@ -222,6 +238,20 @@ class CreateTodoTest(TempDirCase):
         check = self.ok(CHECK_TODO, out)  # 沒有 LibreOffice 時是 WARN，結束碼仍為 0
         self.assertIn("總計 330 分鐘", check)
         self.assert_reads_back(out)
+
+    def test_check_warns_when_create_agents_missing(self):
+        # 把 check_todo.py 單獨放到沒有 create-agents 的地方，家目錄也指過去，模擬只裝了 create-todo
+        out = self.path("todo.md")
+        self.ok(BUILD_TODO, "--spec", self.spec, "--out", out)
+        lonely = os.path.join(self.tmp, "skills", "create-todo", "scripts")
+        os.makedirs(lonely)
+        shutil.copy(CHECK_TODO, lonely)
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "HOME": self.tmp, "USERPROFILE": self.tmp}
+        p = subprocess.run([sys.executable, os.path.join(lonely, "check_todo.py"), out],
+                           capture_output=True, cwd=self.tmp, env=env)
+        text = (p.stdout + p.stderr).decode("utf-8", errors="replace")
+        self.assertEqual(p.returncode, 0, text)   # 只是 WARN，不擋交付
+        self.assertIn("[WARN] 找不到 create-agents", text)
 
     def test_format_mismatch_is_rejected(self):
         code, out = run(BUILD_TODO, "--spec", self.spec, "--out", self.path("x.xlsx"))

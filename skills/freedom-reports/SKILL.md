@@ -1,6 +1,6 @@
 ---
 name: freedom-reports
-description: 用自由系統自己的 自由系統簡報模板_2021.pptx 模板產出帶品牌的 PowerPoint 簡報——套用其配色主題、字型、封面、頁尾／頁碼，以及一整套可重複使用的 IT/網路圖示庫，外加兩張已畫好的網路拓樸圖範例。當使用者要求做「自由報告」「自由系統簡報」、客戶交付簡報／健檢報告簡報、內部 PPTX 簡報，或任何應該帶有自由系統品牌的簡報時都要用這個技能——即使他們只是在明顯是自由系統客戶案的專案裡說「做一份簡報」或「output this as a deck」。當使用者想在 PowerPoint 裡畫網路/架構拓樸圖，並提到要重複利用既有圖示而非從頭畫圖案時，也用這個技能。
+description: 用自由系統官方簡報模板（自由系統簡報模板_2021.pptx）產出帶品牌的 PowerPoint：沿用配色、字型、封面、頁尾頁碼，以及內建的 IT／網路圖示庫與拓樸圖範例。使用者要做「自由報告」「自由系統簡報」、客戶交付／健檢報告簡報、在自由系統客戶案裡說「做一份簡報」，或要用既有圖示畫網路／架構拓樸圖時使用。
 ---
 
 # Freedom Report（自由系統簡報）
@@ -22,6 +22,10 @@ description: 用自由系統自己的 自由系統簡報模板_2021.pptx 模板�
 4. **排除明顯不重要的部分**——版權聲明、重複的目錄、格式雜訊、與這份簡報主題無關的附件說明等——這些可以直接略過，不必逐項確認。
 5. **無法判斷是否重要的段落，一律追問**，不要自行決定刪或留。「這段像是背景資訊，要放進簡報嗎？」永遠比自己拍板刪掉或硬塞進去安全。
 6. 內容範圍與所有存疑處都確認完之後，再進入下面「工作流程」把內容套進模板——內容確認在前，套版面在後，不要邊猜邊做。
+
+**來源是 create-agents 流程的盤點成果**（專案裡有 `AGENTS.md`、`progress.md`、`doc/` 盤點文件，
+要做健檢報告簡報）時，先讀 `references/from-inventory-docs.md`：哪份來源拿來做哪一頁、
+典型骨架，以及「數字只抄不算」「延後項次不能寫成已完成」等這組來源特有的規則。
 
 ## 為什麼要用腳本而不是手動編輯
 
@@ -68,7 +72,8 @@ python-pptx 沒辦法合併兩個 `.pptx` 檔案，也沒辦法把一份簡報�
 
 - `scripts/deck_utils.py` —— `list_layouts`、`list_slides`、`find_layout`、
   `set_placeholder_text`、`add_bullets`、`duplicate_slide`、`delete_slide`、`copy_shape`。從跟它放在同一層的腳本裡直接 `from deck_utils import ...` 引入，或把它的資料夾加進 `sys.path`。
-- `references/template_map.md` —— 檔案本身既有的 6 頁投影片各是什麼、以及最常用的 layout 名稱。
+- `references/template_map.md` —— 檔案本身既有的 6 頁投影片各是什麼、最常用的 layout 名稱，以及模板版本與更新方式。
+- `references/from-inventory-docs.md` —— 從 create-agents 流程的盤點文件（`doc/`、`progress.md`）產出健檢報告簡報。
 - `assets/自由系統簡報模板_2021.pptx` —— 母版本體。只複製使用，不要直接編輯。
 
 如果任務需要這裡沒涵蓋的通用 PPTX 操作（表格、圖表、轉場），專案裡的 `document-skills:pptx` 技能有更完整的 python-pptx 操作說明——兩者搭配使用，不要在這裡重複那份知識。

@@ -76,7 +76,7 @@ mukul975/anthropic-cybersecurity-skills@analyzing-...-abuse   466 installs
    **絕不能寫進正在建置的專案目錄**——之前真實發生過的事故：評估階段抓的
    `xxx_SKILL.md` 檔案被直接寫進專案根目錄下，變成使用者看到的一堆多餘雜訊檔，
    而且這些檔案既不是「已安裝」也不是「建議安裝」的正式產出，只會讓人誤以為
-   技能已經裝好了。看完就算讀完，不需要保留；步驟 5 交付前自我檢查要確認
+   技能已經裝好了。看完就算讀完，不需要保留；SKILL.md 的交付前自我檢查要確認
    專案目錄裡沒有殘留這類暫存檔。
 3. **領域要真的對得上**。搜 `backup` 會回傳 `googleworkspace/cli@recipe-backup-sheet-as-csv`
    這種只是字面命中的東西。對不上就不要列。

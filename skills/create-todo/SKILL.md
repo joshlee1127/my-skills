@@ -1,6 +1,6 @@
 ---
 name: create-todo
-description: 盤點／健檢做完後，把 doc/ 下各項次盤點文件裡的「建議」「限制說明」「待確認事項」，以及 progress.md 中延後或未完成的原估算項目，整理成一份建議待辦清單——原估算表是 xlsx 就產出 xlsx、是 markdown 就產出同格式的 markdown。xlsx 版直接沿用原本的工時估算表（context/*-task.xlsx）當版式範本：同樣的 11 個欄位、字型、框線、分類合併儲存格、黃底小計列與 SUM 公式、總計列，作業數量就是涉及的帳戶／主機數，並可依資深工程師填 L2 單位工時與「數量×單位工時」公式，另附 Notes 工作表寫來源、聲明與工時估算依據。使用者說「盤查完成，把建議要做的事寫成 to-do／待辦 xlsx」「用估算表當範本做待辦清單」「把建議事項轉成下一階段的工時估算表／報價草稿」「幫待辦清單估工時」時都要用這個技能——即使他們沒說「技能」，只要是把盤點結果的建議轉成估算表格式的 xlsx 或 markdown，就適用。產出的檔案也能直接餵給 create-agents 當下一個專案的估算表。
+description: 盤點／健檢做完後，把 doc/ 盤點文件裡的建議、限制說明、待確認事項，以及 progress.md 上延後的項次，整理成沿用原工時估算表版式的建議待辦清單（原表是 xlsx 就出 xlsx、是 markdown 就出 markdown），需要時依資深工程師估 L2 工時。使用者說「盤查完成，把建議寫成待辦清單」「把建議轉成下一階段估算表／報價草稿」「幫待辦清單估工時」時使用；產出可直接餵回 create-agents。
 ---
 
 # 盤點建議 → 待辦清單 xlsx（估算表版式）
@@ -94,14 +94,17 @@ markdown 沒有公式，數量改了工時不會自動跟著變——之後要�
 
 ```bash
 python <skill>/scripts/check_todo.py doc/<proj>-todo.xlsx [--list-label 帳戶]
-python <create-agents>/scripts/read_estimate.py doc/<proj>-todo.xlsx --format md   # 確認能被當估算表讀回
 ```
 
-markdown 版把路徑換成 `doc/<proj>-todo.md` 即可。它沒有註解、工作表與公式，`check_todo.py` 改為檢查
-機敏字與 GUID、數量與清單筆數，並驗算每項 L2、每類小計與總計**寫在檔案裡的數字**是否等於重算結果。
-
 `check_todo.py` 會檢查：沒有儲存格註解、工作表名為英文、機敏關鍵字與 GUID、數量與清單筆數一致、
-Python 驗算小計／總計，以及（有 LibreOffice 時）另存重算確認公式無錯誤值且總計一致。
+Python 驗算小計／總計、（有 LibreOffice 時）另存重算確認公式無錯誤值且總計一致，
+最後**用 create-agents 的 `read_estimate.py` 讀回**，確認這份清單能直接當下一期估算表。
+
+讀回那步會自己找 create-agents（同一個 skills 目錄 → `~/.claude/skills` → 專案的 `.claude/skills`、`.agents/skills`），
+不用自己拼路徑；裝在別處時用 `--create-agents <技能目錄>` 指定。找不到會 WARN，回報時要照實說「未驗證讀回」。
+
+markdown 版把路徑換成 `doc/<proj>-todo.md` 即可。它沒有註解、工作表與公式，改為檢查
+機敏字與 GUID、數量與清單筆數、讀回，並驗算每項 L2、每類小計與總計**寫在檔案裡的數字**是否等於重算結果。
 FAIL 一定要修；GUID 的 WARN 要判斷是否屬可揭露範圍，不確定就遮罩並問使用者。
 
 回報時只說實際跑過的檢查和結果，沒跑的（例如沒有 LibreOffice）就照實說。

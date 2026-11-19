@@ -1,6 +1,6 @@
 ---
 name: read-excel
-description: 快速、唯讀地讀取任意 .xlsx／.xlsm 檔案內容——列出工作表、傾印指定工作表成 Markdown 或 JSON、處理合併儲存格、抓指定範圍——不假設檔案是特定格式的表格。使用者要看 Excel 檔案內容、活頁簿有多個工作表要先看清楚結構、合併儲存格讀出來像是空的、檔案很大用完整編輯工具開很慢、或需要把 Excel 資料轉成 Markdown／JSON 供後續程式處理時用這個技能。也是 create-agents 技能讀取「非工時估算表結構」的 .xlsx（例如客戶確認表、資產清單、盤點表）時的預設工具；工時估算表本身仍用 create-agents 自帶的 read_estimate.py，因為那支腳本知道估算表的欄位語意。
+description: 唯讀快速讀取任意 .xlsx／.xlsm：列出工作表、把指定工作表或範圍傾印成 Markdown／JSON，並展開合併儲存格。使用者要看 Excel 內容、搞清楚多工作表結構、合併儲存格讀出來是空的，或要把 Excel 轉成 Markdown／JSON 供程式處理時使用。工時估算表的欄位語意改用 create-agents 的 read_estimate.py；建立或修改 Excel 改用 xlsx 技能。
 ---
 
 # 讀 Excel（.xlsx／.xlsm）

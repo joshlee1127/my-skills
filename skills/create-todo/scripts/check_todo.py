@@ -4,9 +4,10 @@
 
 用法：
     python check_todo.py doc/xxx-todo.xlsx [--list-label 帳戶] [--soffice <soffice 路徑>]
+        [--create-agents <create-agents 技能目錄>]
     python check_todo.py doc/xxx-todo.md [--list-label 帳戶]
 
-markdown 版只適用第 3、4、5 項（沒有儲存格註解、工作表與公式）；第 5 項改為驗算
+markdown 版只適用第 3、4、5、7 項（沒有儲存格註解、工作表與公式）；第 5 項改為驗算
 每項「L2：」、每類「小計工時」與「總計工時」寫的數字是否等於數量 × 單位工時的加總。
 
 檢查項目（每項印出 OK／WARN／FAIL）：
@@ -17,6 +18,9 @@ markdown 版只適用第 3、4、5 項（沒有儲存格註解、工作表與公
 4. 作業數量與備註中「<清單標籤>：a、b、c」的筆數一致。
 5. 以 Python 驗算每類小計與總計（數量 × 單位工時）。
 6. 有 LibreOffice 時另存重算，確認公式無錯誤值、且總計與 Python 驗算一致。
+7. 用 create-agents 的 read_estimate.py 讀回，確認能當下一期估算表、項目數一致。
+   自動尋找順序：--create-agents 指定 > 與本技能同一個 skills 目錄 > ~/.claude/skills
+   > 專案的 .claude/skills、.agents/skills。找不到只會 WARN。
 """
 
 import argparse
@@ -52,6 +56,43 @@ def find_soffice(given):
     return None
 
 
+def find_read_estimate(given):
+    """找 create-agents 的 read_estimate.py：--create-agents 指定 > 同一個 skills 目錄 > 使用者／專案層級安裝位置。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [given] if given else []
+    candidates += [
+        os.path.join(here, "..", "..", "create-agents"),
+        os.path.join(os.path.expanduser("~"), ".claude", "skills", "create-agents"),
+        os.path.join(os.getcwd(), ".claude", "skills", "create-agents"),
+        os.path.join(os.getcwd(), ".agents", "skills", "create-agents"),
+    ]
+    for c in candidates:
+        p = os.path.join(c, "scripts", "read_estimate.py")
+        if os.path.exists(p):
+            return os.path.abspath(p)
+    return None
+
+
+def check_readback(path, n_items, given):
+    """7. 用 create-agents 的 read_estimate.py 讀回：待辦清單要能直接當下一期估算表。"""
+    script = find_read_estimate(given)
+    if not script:
+        rec("WARN", "找不到 create-agents 的 read_estimate.py，未驗證能否讀回成估算表"
+                    "（裝 create-agents，或用 --create-agents 指定技能目錄）")
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("read_estimate", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    data = mod.parse(path)
+    got = sum(len(c["items"]) for c in data["categories"])
+    rec("OK" if got == n_items else "FAIL",
+        f"讀回成估算表（{script}）：{len(data['categories'])} 類、{got} 項"
+        + ("" if got == n_items else f"，與本檢查計到的 {n_items} 項不一致"))
+    for w in data.get("warnings", []):
+        rec("WARN", "read_estimate 警告：" + w)
+
+
 def finish():
     emit("結果：" + ("FAIL" if "FAIL" in results else "WARN" if "WARN" in results else "全部通過"))
     sys.exit(1 if "FAIL" in results else 0)
@@ -62,7 +103,7 @@ def parse_minutes(text):
     return {lvl: float(v.replace(",", "")) for lvl, v in re.findall(r"(L\d)\s*([\d,.]+)\s*分鐘", text)}
 
 
-def check_markdown(path, label):
+def check_markdown(path, label, create_agents=None):
     with open(path, encoding="utf-8-sig") as f:
         lines = f.read().splitlines()
 
@@ -148,6 +189,7 @@ def check_markdown(path, label):
     rec("OK" if not calc_err else "FAIL",
         f"驗算 L2：各類小計 {[num(x) for x in cat_sums]}，總計 {num(total_l2)} 分鐘（約 {total_l2/60:.1f} 小時）"
         + ("" if not calc_err else f"；與檔案寫的不符：{calc_err}"))
+    check_readback(path, n_items, create_agents)
     finish()
 
 
@@ -160,10 +202,11 @@ def main():
     ap.add_argument("path")
     ap.add_argument("--list-label", default="帳戶")
     ap.add_argument("--soffice")
+    ap.add_argument("--create-agents", help="create-agents 技能目錄，讀回檢查用；預設自動尋找")
     a = ap.parse_args()
 
     if os.path.splitext(a.path)[1].lower() in (".md", ".markdown"):
-        check_markdown(a.path, a.list_label)
+        check_markdown(a.path, a.list_label, a.create_agents)
 
     import openpyxl  # 延遲匯入：檢查 markdown 版不需要 openpyxl
 
@@ -258,6 +301,7 @@ def main():
                 f"LibreOffice 重算：錯誤值 {errs or '無'}；總計 {total}（Python {grand:,.0f}）")
         shutil.rmtree(tmp, ignore_errors=True)
 
+    check_readback(a.path, n_items, a.create_agents)
     finish()
 
 

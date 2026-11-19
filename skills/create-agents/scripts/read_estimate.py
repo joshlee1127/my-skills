@@ -312,6 +312,33 @@ def parse_markdown(path):
             if label == LOOSE_LABEL and it["task"] not in loose_items:
                 loose_items.append(it["task"])
 
+    def joined(prev, text):
+        # 英數字之間補空白（"Azure" + "Portal"），中文之間直接相接（「逐一列」+「出」）
+        sep = " " if prev and prev[-1].isascii() and prev[-1].isalnum() \
+            and text[0].isascii() and text[0].isalnum() else ""
+        return prev + sep + text
+
+    def continue_value(it, key, label, text):
+        """續行：接到該欄位目前最後一個值後面；該欄位還沒有值時就當成第一個值。"""
+        if key in ("note", "acceptance"):
+            values = it[key]
+        elif key in ("qty", "unit"):
+            it["_" + key] = joined(it.get("_" + key, ""), text)
+            return
+        elif key == "no":
+            it["no"] = joined(it["no"], text)
+            return
+        elif key == "hours":
+            hours = it.setdefault("hours", {})
+            hours[label] = joined(hours.get(label, ""), text)
+            return
+        else:
+            values = next((ex["value"] for ex in it.get("extra", []) if ex["column"] == label), None)
+        if values:
+            values[-1] = joined(values[-1], text)
+        else:
+            add_value(it, key, label, text)
+
     def finish(it):
         if it is None:
             return
@@ -380,9 +407,10 @@ def parse_markdown(path):
                 add_value(item, None, LOOSE_LABEL, content)
             continue
 
-        # 非條列文字：接在前一個欄位後面當續行；沒有欄位就收進 extra。
+        # 非條列文字：Markdown 的軟換行——接回前一個欄位最後一句的尾巴，不另成一條；
+        # 沒有欄位可接就收進 extra。
         if field is not None:
-            add_value(item, field[0], field[1], stripped)
+            continue_value(item, field[0], field[1], stripped)
         else:
             add_value(item, None, LOOSE_LABEL, stripped)
 

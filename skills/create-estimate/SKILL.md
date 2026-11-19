@@ -1,6 +1,6 @@
 ---
 name: create-estimate
-description: 把任何條列式的工作項目（會議記錄、Email、客戶需求、SOW 條列、Teams／Line 訊息、口述的待辦、別人格式的估算表）整理成 create-agents 讀得懂的標準工時估算表——markdown（預設）或公司 11 欄版式的 xlsx，產出後自動用 create-agents 的 read_estimate.py 讀回驗證。使用者貼上一串工作項目並說「整理成估算表」「轉成 create-agents 吃得下的格式」「幫我做成工時估算表 md／xlsx」「這些工作做成 task.md」，或手上只有零散清單、想接著用 create-agents 產生 AGENTS.md 時，都要用這個技能——即使他們沒說「估算表」，只要是把條列工作轉成「分類／項次／作業項目／備註／驗收」結構，就適用。已經是標準估算表的檔案不用轉，直接交給 create-agents。
+description: 把條列式的工作項目（會議記錄、Email、客戶需求、訊息、非標準格式的清單）整理成 create-agents 讀得懂的標準工時估算表（markdown 或 xlsx），並自動讀回驗證。使用者貼上一串工作項目要「整理成估算表」「轉成 create-agents 吃得下的格式」「做成 task.md／xlsx」時使用。只做格式轉換，不新增項目；已經是標準估算表的不用轉。
 ---
 
 # 條列工作項目 → 標準工時估算表
