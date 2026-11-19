@@ -77,6 +77,8 @@ python skills/read-excel/scripts/read_excel.py <file.xlsx> --format json --out o
 工時估算表 ──create-agents──▶ AGENTS.md / progress.md ──盤點──▶ doc/ 盤點文件 ──create-todo──▶ 待辦清單 xlsx（下一階段估算表）
 ```
 
+原估算表是 **markdown** 時，待辦清單也產出成同一套 markdown 估算表格式（`doc/<proj>-todo.md`），一樣能直接餵回 `create-agents`；Notes 工作表的內容改放在檔尾的「## 附註」。
+
 兩個原則：
 
 - **每一列都要能指回盤點文件的某一段**，沒有出處的事不加。
@@ -100,6 +102,10 @@ python skills/create-todo/scripts/check_todo.py doc/<proj>-todo.xlsx --list-labe
 
 # 確認能被當估算表讀回
 python skills/create-agents/scripts/read_estimate.py doc/<proj>-todo.xlsx --format md
+
+# 原估算表是 markdown：--out 用 .md，不需要 --template；檢查與讀回指令相同
+python skills/create-todo/scripts/build_todo.py --spec spec.json --out doc/<proj>-todo.md
+python skills/create-todo/scripts/check_todo.py doc/<proj>-todo.md --list-label 帳戶
 ```
 
 細節與分類規則見 [skills/create-todo/SKILL.md](skills/create-todo/SKILL.md)。

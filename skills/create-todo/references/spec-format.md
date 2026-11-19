@@ -1,6 +1,8 @@
 # 待辦規格檔（spec.json）格式
 
 `build_todo.py` 只負責「把規格排成範本版式」，內容全部來自這份 JSON。
+同一份規格可產出 xlsx（`--out *.xlsx`，需 `--template`）或 markdown（`--out *.md`）；
+`sheet_names` 只對 xlsx 有意義，markdown 版的 `notes` 與工時依據表寫在檔尾「## 附註」。
 規格檔是中間產物，放 scratchpad 或 `data/`，不要放進 `doc/`。
 
 ```json

@@ -52,6 +52,12 @@ COLUMN_PATTERNS = [
 HOURS_PATTERN = re.compile(r"(L\d|工時|人時|人天|時數)")
 
 SUBTOTAL_WORDS = ("小計", "合計", "總計", "小　計", "Subtotal", "Total")
+# 全表總計：不是作業項目，也不屬於任何分類——不能掛回最後一個分類，否則會蓋掉它的小計。
+GRAND_TOTAL_WORDS = ("總計", "Total")
+
+
+def is_grand_total(text):
+    return any(w in text for w in GRAND_TOTAL_WORDS) and "Subtotal" not in text
 
 
 def emit(text, stream=None):
@@ -174,8 +180,8 @@ def parse_xlsx(path, sheet_name=None):
             continue
 
         if any(w in task for w in SUBTOTAL_WORDS):
-            # 小計列：把工時掛回該分類，不當成作業項目。
-            if current is not None:
+            # 小計列：把工時掛回該分類，不當成作業項目；總計列直接略過。
+            if current is not None and not is_grand_total(task):
                 for idx, label in hours_cols:
                     val = cell_text(row[idx].value) if idx < len(row) else ""
                     if val:
@@ -346,7 +352,7 @@ def parse_markdown(path):
 
         sub = MD_SUBTOTAL_RE.match(stripped)
         if sub and not bullet:
-            if current is not None:
+            if current is not None and not is_grand_total(sub.group(1)):
                 current["hours"][sub.group(2).strip() or "工時"] = sub.group(3).strip()
             finish(item)
             item, field = None, None

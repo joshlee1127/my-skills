@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""用途：以工時估算表 xlsx 為版式範本，把建議待辦規格（JSON）產生成待辦清單 xlsx。
+"""用途：把建議待辦規格（JSON）產生成待辦清單——xlsx（以原估算表為版式範本）或 markdown。
 執行對象：本機檔案（讀範本、寫輸出）；不連線任何雲端服務，屬唯讀於客戶環境。
 
 用法：
     python build_todo.py --template context/xxx-task.xlsx --spec spec.json --out doc/xxx-todo.xlsx
         [--sheet <範本工作表名>]
+    python build_todo.py --spec spec.json --out doc/xxx-todo.md      # 原估算表是 markdown 時
+
+輸出格式依 --out 副檔名決定。markdown 版沿用 create-agents 的 markdown 估算表格式
+（## 分類／### 項次 作業項目／- 欄名：值），產出可直接當下一期的估算表餵回 create-agents；
+不需要範本，--template 給了也只用來核對來源格式。
 
 做了什麼：
 - 沿用範本的欄位順序、字型、框線、填色、欄寬；資料列樣式取範本第一個資料列，
@@ -23,13 +28,20 @@ import argparse
 import copy
 import json
 import math
+import os
 import sys
 
-try:
-    import openpyxl
-    from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
-except ImportError:  # pragma: no cover
-    sys.exit("需要 openpyxl：pip install openpyxl")
+MD_EXTENSIONS = (".md", ".markdown")
+
+
+def load_openpyxl():
+    """延遲匯入：只產 markdown 時不需要裝 openpyxl。"""
+    global openpyxl, Alignment, Font, PatternFill, Border, Side
+    try:
+        import openpyxl
+        from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
+    except ImportError:  # pragma: no cover
+        die("需要 openpyxl：pip install openpyxl")
 
 
 def emit(text):
@@ -112,7 +124,90 @@ def row_height(texts):
     return max(18, 15 * lines + 4)
 
 
+def resolve_item(it, list_label):
+    """xlsx 與 markdown 共用：算出作業數量、單位，並把成員清單接到備註最後一行。"""
+    note = it.get("note", "")
+    members = it.get("members")
+    if members:
+        note = (note + "\n" if note else "") + f"{list_label}：" + "、".join(members)
+    if members and "qty" in it and it["qty"] != len(members):
+        die(f"{it['no']} 的 qty={it['qty']} 與 members 數 {len(members)} 不一致")
+    qty = it.get("qty", len(members) if members else 1)
+    unit = it.get("unit", list_label if members else "式")
+    return qty, unit, note
+
+
+def num(v):
+    """整數就不顯示小數點，並加千分位。"""
+    return f"{v:,.0f}" if float(v).is_integer() else f"{v:,}"
+
+
+def md_field(label, value):
+    """單行值寫成「- 欄名：值」；多行值改寫成下一層條列，與 create-agents 的解析方式對應。"""
+    parts = [p.strip() for p in str(value).split("\n") if p.strip()]
+    if not parts:
+        return []
+    if len(parts) == 1:
+        return [f"- {label}：{parts[0]}"]
+    return [f"- {label}："] + [f"  - {p}" for p in parts]
+
+
+def build_markdown(spec, out):
+    list_label = spec.get("list_label", "帳戶")
+    items = [it for c in spec["categories"] for it in c["items"]]
+    levels = [lvl for lvl in ("l1", "l2") if any(it.get(f"{lvl}_minutes") is not None for it in items)]
+
+    def hours_text(sums):
+        return "／".join(f"{lvl.upper()} {num(sums[lvl])} 分鐘" for lvl in levels)
+
+    lines = [f"# {spec.get('title', '建議待辦清單')}", ""]
+    grand = {lvl: 0 for lvl in levels}
+    basis_rows = []
+    for cat in spec["categories"]:
+        lines += [f"## {cat['name']}", ""]
+        sub = {lvl: 0 for lvl in levels}
+        for it in cat["items"]:
+            qty, unit, note = resolve_item(it, list_label)
+            lines += [f"### {it['no']} {it['task']}", ""]
+            lines += md_field("作業數量", qty) + md_field("作業單位", unit)
+            for lvl in levels:
+                mins = it.get(f"{lvl}_minutes")
+                if mins is None:
+                    continue
+                total = qty * mins
+                sub[lvl] += total
+                lines += md_field(f"{lvl.upper()}作業時間", f"{num(mins)} 分鐘／{unit}")
+                lines += md_field(lvl.upper(), f"{num(total)} 分鐘")
+            if it.get("l2_minutes") is not None or it.get("l1_minutes") is not None:
+                basis_rows.append(it)
+            lines += md_field("項目備註", note) + md_field("驗收項目", it.get("acceptance", ""))
+            lines.append("")
+        if levels:
+            lines += [f"小計工時：{hours_text(sub)}", ""]
+            for lvl in levels:
+                grand[lvl] += sub[lvl]
+    if levels:
+        lines += [f"總計工時：{hours_text(grand)}", ""]
+
+    # 附註：只用一般條列與表格、不用 ### 標題，讀回估算表時不會被當成作業項目。
+    lines += ["## 附註", ""]
+    lines += [f"- {n}" for n in spec.get("notes", [])]
+    if basis_rows:
+        lines += ["", f"**{spec.get('basis_title', '工時估算依據（資深工程師，L2）')}**", "",
+                  "| 項次 | 作業項目 | L2 單位工時（分鐘） | 估算依據 |", "|---|---|---|---|"]
+        for it in basis_rows:
+            mins = it.get("l2_minutes", it.get("l1_minutes"))
+            cells = [str(it["no"]), it["task"], num(mins), it.get("basis", "")]
+            lines.append("| " + " | ".join(str(c).replace("|", "\\|").replace("\n", " ") for c in cells) + " |")
+
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines).rstrip() + "\n")
+    emit(f"已產生 {out}：{len(spec['categories'])} 類、{len(items)} 項"
+         + (f"；總計 {hours_text(grand)}" if levels else "；未填工時"))
+
+
 def build(template, spec, out, sheet=None):
+    load_openpyxl()
     wb = openpyxl.load_workbook(template)
     ws = wb[sheet] if sheet else wb.worksheets[0]
     header_row, cols = locate_columns(ws)
@@ -166,15 +261,9 @@ def build(template, spec, out, sheet=None):
         start = r
         for it in cat["items"]:
             style_row(r, st_data)
-            note = it.get("note", "")
-            members = it.get("members")
-            if members:
-                note = (note + "\n" if note else "") + f"{list_label}：" + "、".join(members)
-            qty = it.get("qty", len(members) if members else 1)
-            if members and "qty" in it and it["qty"] != len(members):
-                die(f"{it['no']} 的 qty={it['qty']} 與 members 數 {len(members)} 不一致")
+            qty, unit, note = resolve_item(it, list_label)
             vals = {"category": cat["name"] if r == start else None, "no": str(it["no"]),
-                    "task": it["task"], "qty": qty, "unit": it.get("unit", list_label if members else "式"),
+                    "task": it["task"], "qty": qty, "unit": unit,
                     "note": note, "acceptance": it.get("acceptance", "")}
             for k, v in vals.items():
                 if v is not None:
@@ -260,19 +349,29 @@ def build(template, spec, out, sheet=None):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="以估算表為範本產生建議待辦清單 xlsx")
-    ap.add_argument("--template", required=True)
+    ap = argparse.ArgumentParser(description="產生建議待辦清單（xlsx 以估算表為範本；.md 依 markdown 估算表格式）")
+    ap.add_argument("--template", help="原工時估算表；輸出 xlsx 時必填（且須為 xlsx），輸出 .md 時可省略")
     ap.add_argument("--spec", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", required=True, help="副檔名 .md／.markdown 輸出 markdown，其餘輸出 xlsx")
     ap.add_argument("--sheet")
     a = ap.parse_args()
+
+    to_md = os.path.splitext(a.out)[1].lower() in MD_EXTENSIONS
+    tpl_md = bool(a.template) and os.path.splitext(a.template)[1].lower() in MD_EXTENSIONS
+    if not to_md and not a.template:
+        die("輸出 xlsx 需要 --template（原工時估算表 xlsx）；原估算表是 markdown 的話，--out 改用 .md。")
+    if not to_md and tpl_md:
+        die("範本是 markdown，沒有可沿用的 xlsx 版式；請把 --out 改成 .md，產出同格式的 markdown 待辦清單。")
     with open(a.spec, encoding="utf-8") as f:
         spec = json.load(f)
     nos = [str(it["no"]) for c in spec["categories"] for it in c["items"]]
     dup = {n for n in nos if nos.count(n) > 1}
     if dup:
         die(f"項次重複：{sorted(dup)}")
-    build(a.template, spec, a.out, a.sheet)
+    if to_md:
+        build_markdown(spec, a.out)
+    else:
+        build(a.template, spec, a.out, a.sheet)
 
 
 if __name__ == "__main__":
