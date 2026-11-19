@@ -3,7 +3,7 @@
 """從工時估算表展開出 progress.md：整張計畫表 + 進度表合一。
 
 用法：
-    python init_progress.py <estimate.xlsx> --out progress.md [--date 2026-08-11] [--sheet <name>]
+    python init_progress.py <estimate.xlsx|estimate.md> --out progress.md [--date 2026-08-11] [--sheet <name>]
 
 為什麼要預先展開：邊做邊長的進度檔只回答得了「做過什麼」，回答不了「還剩多少沒做」。
 一開始就把估算表的每一列展開成一列進度，代理人才有辦法判斷覆蓋率與剩餘工作。
@@ -69,7 +69,8 @@ def build(data, existing, today, source):
     lines = [
         "# 作業進度",
         "",
-        f"來源：`{source}`（工作表：{data['sheet']}）　產生日期：{today}",
+        f"來源：`{source}`（{'標題' if data.get('header_row') is None else '工作表'}："
+        f"{data['sheet']}）　產生日期：{today}",
         "",
         "本檔由估算表展開，同時是**計畫表**與**進度表**：所有作業項目一開始就在這裡，"
         "狀態自「未開始」推進到「進行中」→「已完成」。",

@@ -19,6 +19,8 @@
 
 這個技能把估算表翻譯成代理人的執行邊界：每一條規則都要能指回估算表的某一列，指不回去就不寫。
 
+估算表可以是 **xlsx** 或 **markdown**（`## 分類`／`### 項次 作業項目`／`- 欄名：值` 條列，範例見 `skills/create-agents/SKILL.md` 步驟 1），腳本依副檔名自動判斷。
+
 ### 產出兩份檔案
 
 **`AGENTS.md`** — 12 節的專案代理人指引，各節內容從估算表的欄位推導：
@@ -253,6 +255,9 @@ python skills/create-agents/scripts/read_estimate.py <估算表.xlsx> --out out.
 
 # 展開成計畫表 / 進度表
 python skills/create-agents/scripts/init_progress.py <估算表.xlsx> --out progress.md
+
+# markdown 估算表用法相同（依副檔名自動判斷）
+python skills/create-agents/scripts/read_estimate.py <估算表.md> --format md
 ```
 
 > **Windows 提醒**：腳本一律以 UTF-8 位元組輸出。用管線接給另一支程式時對方可能以 cp950 解碼而讀成亂碼，需要接續處理請用 `--out` 直接寫檔。
@@ -292,7 +297,7 @@ my-skills/
 ├── skills/create-agents/
 │   ├── SKILL.md                      # 主流程（9 步）+ 欄位→節次對照 + 交付前檢查
 │   ├── scripts/
-│   │   ├── read_estimate.py          # 估算表 → JSON / 大綱（工時估算表專用，懂欄位語意）
+│   │   ├── read_estimate.py          # 估算表（xlsx／md）→ JSON / 大綱（工時估算表專用，懂欄位語意）
 │   │   └── init_progress.py          # 估算表 → progress.md（可安全重跑）
 │   ├── references/
 │   │   ├── agents-md-sections.md     # 12 節逐節撰寫指引，含好／壞對照

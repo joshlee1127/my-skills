@@ -1,9 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把工時估算表（xlsx）解析成結構化資料，供撰寫 AGENTS.md 使用。
+"""把工時估算表（xlsx 或 markdown）解析成結構化資料，供撰寫 AGENTS.md 使用。
 
 用法：
-    python read_estimate.py <estimate.xlsx> [--format json|md] [--sheet <name>] [--out <path>]
+    python read_estimate.py <estimate.xlsx|estimate.md> [--format json|md] [--sheet <name>] [--out <path>]
+
+依副檔名自動判斷：.md／.markdown 走 markdown 解析，其餘一律當 xlsx。兩種來源產出同一份結構，
+下游（init_progress.py、AGENTS.md 撰寫）不需要知道原始格式。
+
+Markdown 估算表格式：
+    # 標題                  ← 一級標題 = 估算表名稱（取代 xlsx 的工作表名）
+    ## 1. 項目分類          ← 二級標題 = 項目分類，原文照收（含編號）
+    ### 1.1 作業項目        ← 三級標題 = 作業項目，開頭編號當項次
+    - 作業數量：47          ← 「欄名：值」條列，欄名用與 xlsx 標題列相同的關鍵字比對
+    - 項目備註：            ← 值可留空，改用下一層條列寫多行
+      - 第一點
+    小計工時：19 小時       ← 分類小計，掛回該分類的 hours
 
 預設輸出 JSON（UTF-8）到 stdout；`--format md` 輸出人類可讀的大綱，方便直接貼進思考流程。
 
@@ -20,13 +32,9 @@ Windows 提醒：stdout 一律以 UTF-8 位元組輸出，但用管線接給另�
 
 import argparse
 import json
+import os
 import re
 import sys
-
-try:
-    import openpyxl
-except ImportError:  # pragma: no cover
-    sys.exit("需要 openpyxl：pip install openpyxl")
 
 
 # 欄位關鍵字 → 正規化欄名。比對時取第一個命中的關鍵字。
@@ -109,7 +117,21 @@ def map_columns(header_texts):
     return mapping, hours_cols
 
 
+MD_EXTENSIONS = (".md", ".markdown")
+
+
 def parse(path, sheet_name=None):
+    """依副檔名分派：markdown 走 parse_markdown，其餘當 xlsx。"""
+    if os.path.splitext(path)[1].lower() in MD_EXTENSIONS:
+        return parse_markdown(path)
+    return parse_xlsx(path, sheet_name)
+
+
+def parse_xlsx(path, sheet_name=None):
+    try:
+        import openpyxl  # 延遲匯入：只讀 markdown 時不需要裝 openpyxl
+    except ImportError:  # pragma: no cover
+        die("需要 openpyxl：pip install openpyxl")
     wb = openpyxl.load_workbook(path, data_only=True)
     ws = wb[sheet_name] if sheet_name else wb.worksheets[0]
 
@@ -215,8 +237,183 @@ def parse(path, sheet_name=None):
     }
 
 
+# ---------------------------------------------------------------- markdown
+
+MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+MD_NUMBER_RE = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+(.*)$")
+MD_BULLET_RE = re.compile(r"^(\s*)[-*+]\s+(.*)$")
+MD_KV_RE = re.compile(r"^\**([^：:*`]{1,20}?)\**\s*[：:]\s*(.*)$")
+MD_SUBTOTAL_RE = re.compile(r"^\**(小計|合計|總計|Subtotal|Total)([^：:*]*)\**\s*[：:]\s*(.+)$",
+                            re.IGNORECASE)
+LOOSE_LABEL = "(未標欄名)"
+
+
+def md_field_key(label):
+    """把條列欄名對到正規化欄名；工時類回傳 'hours'，對不上回傳 None。
+
+    沿用 xlsx 標題列的同一份關鍵字表，兩種格式的欄名認法才不會各走各的。
+    """
+    flat = label.replace(" ", "")
+    for key, keywords in COLUMN_PATTERNS:
+        if key in ("category", "task"):
+            continue  # 分類與作業項目由標題層級決定
+        if any(kw in flat for kw in keywords):
+            return key
+    if HOURS_PATTERN.search(flat):
+        return "hours"
+    return None
+
+
+def parse_markdown(path):
+    with open(path, encoding="utf-8-sig") as f:
+        lines = f.read().splitlines()
+
+    title = ""
+    categories = []
+    current = None
+    item = None
+    field = None  # (key, label)：目前的「欄名：值」條列，接收下一層條列與續行
+    field_indent = -1
+    in_code = False
+    unknown_labels = set()
+    loose_items = []
+
+    def new_category(name):
+        cat = {"category": name, "items": [], "hours": {}}
+        categories.append(cat)
+        return cat
+
+    def add_value(it, key, label, value):
+        if not value:
+            return
+        if key in ("note", "acceptance"):
+            it[key].append(value)
+        elif key in ("qty", "unit"):
+            it["_" + key] = value
+        elif key == "no":
+            it["no"] = value
+        elif key == "hours":
+            it.setdefault("hours", {})[label] = value
+        else:
+            # 對不上的欄名不丟掉，收進 extra；column 放欄名（xlsx 放的是欄位代號）。
+            extras = it.setdefault("extra", [])
+            for ex in extras:
+                if ex["column"] == label:
+                    ex["value"].append(value)
+                    break
+            else:
+                extras.append({"column": label, "value": [value]})
+            if label == LOOSE_LABEL and it["task"] not in loose_items:
+                loose_items.append(it["task"])
+
+    def finish(it):
+        if it is None:
+            return
+        qty, unit = it.pop("_qty", ""), it.pop("_unit", "")
+        if qty or unit:
+            it["quantity"] = (qty + " " + unit).strip()
+
+    for raw in lines:
+        if raw.strip().startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code or not raw.strip():
+            continue
+
+        h = MD_HEADING_RE.match(raw)
+        if h:
+            level, text = len(h.group(1)), h.group(2).strip()
+            if level == 1:
+                title = title or text
+                continue
+            m = MD_NUMBER_RE.match(text)
+            no, name = (m.group(1), m.group(2).strip()) if m else ("", text)
+            if level == 2:
+                finish(item)
+                item, field = None, None
+                current = new_category(text)  # 分類保留原文（含編號），與 xlsx 儲存格原樣一致
+            elif level == 3:
+                finish(item)
+                if current is None:
+                    current = new_category("(未分類)")
+                item = {"no": no, "task": name, "note": [], "acceptance": []}
+                current["items"].append(item)
+                field, field_indent = None, -1
+            continue
+
+        stripped = raw.strip()
+        bullet = MD_BULLET_RE.match(raw)
+
+        sub = MD_SUBTOTAL_RE.match(stripped)
+        if sub and not bullet:
+            if current is not None:
+                current["hours"][sub.group(2).strip() or "工時"] = sub.group(3).strip()
+            finish(item)
+            item, field = None, None
+            continue
+
+        if item is None:
+            continue  # 作業項目以外的說明文字不影響結構
+
+        if bullet:
+            indent = len(bullet.group(1).expandtabs(4))
+            content = bullet.group(2).strip()
+            if field is not None and indent > field_indent:
+                add_value(item, field[0], field[1], content)
+                continue
+            kv = MD_KV_RE.match(content)
+            if kv:
+                label, value = kv.group(1).strip(), kv.group(2).strip()
+                key = md_field_key(label)
+                if key is None:
+                    unknown_labels.add(label)
+                field, field_indent = (key, label), indent
+                add_value(item, key, label, value)
+            else:
+                field, field_indent = None, -1
+                add_value(item, None, LOOSE_LABEL, content)
+            continue
+
+        # 非條列文字：接在前一個欄位後面當續行；沒有欄位就收進 extra。
+        if field is not None:
+            add_value(item, field[0], field[1], stripped)
+        else:
+            add_value(item, None, LOOSE_LABEL, stripped)
+
+    finish(item)
+
+    warnings = []
+    if unknown_labels:
+        warnings.append(
+            "條列欄名 %s 對不上已知欄位（作業數量／作業單位／工時／項目備註／驗收項目…），"
+            "內容已放進各項目的 extra；請人工判斷歸屬，常見情況是驗收標準換了說法。"
+            % "、".join(sorted(unknown_labels))
+        )
+    if loose_items:
+        warnings.append(
+            "作業項目 %s 有不是「欄名：值」格式的內容，已放進 extra 的「%s」，請人工判斷歸屬。"
+            % ("、".join(loose_items), LOOSE_LABEL)
+        )
+    all_items = [it for c in categories for it in c["items"]]
+    missing = [it["task"] for it in all_items if not it["acceptance"]]
+    if all_items and len(missing) == len(all_items):
+        warnings.append("沒有任何作業項目寫「驗收項目」，AGENTS.md 的驗收標準需另行向使用者確認。")
+    elif missing:
+        warnings.append("下列作業項目沒有驗收項目：%s" % "、".join(missing))
+
+    return {
+        "source": path,
+        "sheet": title or os.path.basename(path),
+        "header_row": None,
+        "columns": ["markdown"],
+        "warnings": warnings,
+        "categories": [c for c in categories if c["items"]],
+    }
+
+
 def to_markdown(data):
-    lines = [f"# 工時估算表解析：{data['source']}（工作表：{data['sheet']}）", ""]
+    label = "標題" if data.get("header_row") is None else "工作表"
+    lines = [f"# 工時估算表解析：{data['source']}（{label}：{data['sheet']}）", ""]
     for w in data.get("warnings", []):
         lines.append(f"> ⚠️ {w}")
     if data.get("warnings"):
