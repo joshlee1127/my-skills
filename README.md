@@ -2,13 +2,14 @@
 
 給 Claude Code 用的 Agent Skills 倉庫。
 
-目前收錄五個技能：
+目前收錄六個技能：
 
 - **[create-estimate](skills/create-estimate/)** — 把任何條列式的工作項目（會議記錄、Email、客戶需求、訊息）整理成 `create-agents` 讀得懂的標準工時估算表（markdown 或 xlsx），產出後自動用 `read_estimate.py` 讀回驗證。只做格式轉換，不新增項目、不自己編數量／工時／驗收。
 - **[create-agents](skills/create-agents/)** — 把工時估算表轉成該專案專用的 `AGENTS.md` 與 `progress.md`，並補一份 `CLAUDE.md`（匯入 `AGENTS.md`）讓 Claude Code 也讀得到同一份邊界；再裝上 git 控管閘門（開始前檢查、原子提交、提交前驗證 hook、回溯），讓每個「已完成」都有 commit 當證據。
 - **[read-excel](skills/read-excel/)** — 快速、唯讀讀取任意 .xlsx／.xlsm 檔案內容，`create-agents` 讀取非工時估算表結構的 Excel 檔案時會用到，安裝 `create-agents` 時會一併安裝。
 - **[create-todo](skills/create-todo/)** — 盤點／健檢做完後，把盤點文件裡的建議、限制說明、待確認事項，以及 `progress.md` 上延後的項次，整理成沿用原工時估算表版式的待辦清單（原表 xlsx 就出 xlsx、markdown 就出 markdown），可直接當下一階段的報價草稿，也能再餵回 `create-agents`。
 - **[freedom-reports](skills/freedom-reports/)** — 用自由系統的官方簡報模板產出 PPTX，帶公司配色/字型/頁尾頁碼，以及一整套可重複使用的 IT/網路圖示與兩張拓樸圖範例，用來畫架構圖；也能把 `create-agents` 流程的盤點成果（`doc/`、`progress.md`）做成健檢報告簡報。腳本與其他技能互不依賴，需要另外安裝。
+- **[incident-closure](skills/incident-closure/)** — 依專案內現有檔案（`progress.md`、`doc/`、`context/`、git log）整理簡易結案紀錄，固定五段：問題與通報、系統現況盤查、故障隔離與診斷、修復行動、事後總結。不論案子是否處理完都照現有資訊寫，沒資訊的段落標「尚無紀錄」；可選擇輸出在對話中或存成 `doc/<案名>-結案紀錄.md`。純 SKILL.md、沒有腳本，需要另外安裝。
 
 ---
 
@@ -24,10 +25,10 @@
 
 ### 全部安裝
 
-在專案根目錄執行，一次裝齊五個技能（彼此相依的會一起到位）：
+在專案根目錄執行，一次裝齊六個技能（彼此相依的會一起到位）：
 
 ```bash
-npx skills add https://github.com/joshlee1127/my-skills.git -s create-estimate,create-agents,read-excel,create-todo,freedom-reports --copy
+npx skills add https://github.com/joshlee1127/my-skills.git -s create-estimate,create-agents,read-excel,create-todo,freedom-reports,incident-closure --copy
 ```
 
 裝完把 `.agents/skills/`、`.claude/skills/`、`skills-lock.json` 提交進版控。接手的人 clone 下來就能直接用；要更新時在專案根目錄重跑同一行。用 GitHub CLI 全部安裝的寫法見方法 2。
@@ -64,6 +65,12 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s read-excel --copy
 npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-reports --copy
 ```
 
+`incident-closure` 也跟其他技能無關，需要另外裝：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s incident-closure --copy
+```
+
 ### 方法 2：gh（GitHub CLI）
 
 已經在用 GitHub CLI 的話，可以用 `gh skill install`。它預設就是專案範圍，檔案是複製而不是 symlink，裝好就能進版控。
@@ -72,13 +79,13 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-reports -
 在專案根目錄執行，全部安裝：
 
 ```bash
-for s in create-estimate create-agents read-excel create-todo freedom-reports; do
+for s in create-estimate create-agents read-excel create-todo freedom-reports incident-closure; do
   gh skill install joshlee1127/my-skills "$s" --agent claude-code
 done
 ```
 
 ```powershell
-foreach ($s in 'create-estimate', 'create-agents', 'read-excel', 'create-todo', 'freedom-reports') {
+foreach ($s in 'create-estimate', 'create-agents', 'read-excel', 'create-todo', 'freedom-reports', 'incident-closure') {
   gh skill install joshlee1127/my-skills $s --agent claude-code
 }
 ```
@@ -101,14 +108,14 @@ gh skill install joshlee1127/my-skills read-excel --agent claude-code
 
 ```bash
 mkdir -p <專案>/.claude/skills
-cp -r skills/create-estimate skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports <專案>/.claude/skills/
+cp -r skills/create-estimate skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports skills/incident-closure <專案>/.claude/skills/
 ```
 
 Windows PowerShell：
 
 ```powershell
 New-Item -ItemType Directory -Force "<專案>\.claude\skills" | Out-Null
-Copy-Item -Recurse skills\create-estimate, skills\create-agents, skills\read-excel, skills\create-todo, skills\freedom-reports "<專案>\.claude\skills\"
+Copy-Item -Recurse skills\create-estimate, skills\create-agents, skills\read-excel, skills\create-todo, skills\freedom-reports, skills\incident-closure "<專案>\.claude\skills\"
 ```
 
 手動複製不會記錄來源，要更新時得重新複製；能用 npx 或 gh 就用方法 1、2。
@@ -331,6 +338,34 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-reports -
 
 ---
 
+## incident-closure
+
+### 解決什麼問題
+
+故障或事件處理完（或處理到一半要交接、要先回報）時，主管、客戶、接手的人要的是一頁就看懂的經過。`incident-closure` 從專案內現有檔案整理出固定五段的簡易結案紀錄：
+
+| 段落 | 主要來源 |
+| --- | --- |
+| 問題與通報 | `context/` 的通報信、工單、需求文件；`AGENTS.md` §1 的處理範圍 |
+| 系統現況盤查 | `doc/` 盤點文件、架構圖 |
+| 故障隔離與診斷 | `doc/`、`prompts/`、git log |
+| 修復行動 | `progress.md` 已完成項次、`doc/` 的修復與驗證紀錄、git log |
+| 事後總結 | `progress.md` 未完成／延後項次、`doc/` 提出的建議 |
+
+幾個原則：每一句都標出處、指得回某個檔案；案子沒做完也照現有資訊寫，沒資訊的段落標「尚無紀錄」而不是腦補；「推測」「待確認」保留原字樣；`prompts/` 的計畫沒有 commit／doc／progress 佐證就不算做過；`data/` 原始輸出只用來確認事實，不貼內容。整理時發現的專案問題（例如 `data/` 有明碼帳密）只在回覆裡提醒，不寫進會被轉寄的紀錄。
+
+開始時會先問要**輸出在對話中**還是**存成 `doc/<案名>-結案紀錄.md`**；已經講明的話就不問。不會自動 commit。
+
+細節見 [skills/incident-closure/SKILL.md](skills/incident-closure/SKILL.md)。
+
+安裝：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s incident-closure --copy
+```
+
+---
+
 ## 使用
 
 ### 在 Claude Code 裡
@@ -440,7 +475,7 @@ my-skills/
 │   └── scripts/
 │       └── read_excel.py             # 列工作表 / 傾印內容（md／json）/ 展開合併儲存格
 ├── skills/create-todo/
-│   ├── SKILL.md                      # 盤點建議 → 待辦清單 xlsx（估算表版式）的流程與分類規則
+│   ├── SKILL.md                      # 盤點建議 → 待辦清單（估算表版式，xlsx 或 markdown）的流程與分類規則
 │   ├── scripts/
 │   │   ├── build_todo.py             # spec.json + 範本估算表 → 待辦清單 xlsx（樣式、合併、小計公式、Notes）
 │   │   └── check_todo.py             # 交付前檢查（機敏字、數量、小計／總計驗算、LibreOffice 重算）
@@ -455,6 +490,8 @@ my-skills/
 │   │   └── from-inventory-docs.md    # 盤點文件（doc/、progress.md）→ 健檢報告簡報
 │   └── assets/
 │       └── 自由系統簡報模板_2021.pptx  # 公司官方模板（只複製，不直接編輯）
+├── skills/incident-closure/
+│   └── SKILL.md                      # 專案檔案 → 五段式簡易結案紀錄（對話或 doc/<案名>-結案紀錄.md）
 ├── examples/
 │   ├── AWS健檢工時估算(範例假資料).xlsx  # 可直接試跑的假資料估算表（xlsx）
 │   └── Azure儲存體健檢工時估算(範例假資料).md  # 同上（markdown 格式）
