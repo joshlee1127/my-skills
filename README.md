@@ -12,6 +12,117 @@
 
 ---
 
+## 安裝
+
+### 全部安裝
+
+一次裝齊五個技能（彼此相依的會一起到位）：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s create-estimate,create-agents,read-excel,create-todo,freedom-reports
+```
+
+只需要其中幾個的話，見下面方法 1 的組合；想跟著改技能內容用方法 2。
+
+### 方法 1：npx 依需求挑選
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s create-agents,read-excel
+```
+
+`-s create-agents,read-excel` 確保兩個技能一起裝進來——`create-agents` 讀取非估算表結構的 Excel 檔案時會呼叫 `read-excel`，少裝了會在執行到那一步時失敗。安裝到 `~/.claude/skills/`，之後要更新重跑同一行即可。
+
+要用 `create-todo` 的話一起裝 `create-agents` 與 `read-excel`——它用 `read-excel` 看範本結構，最後再用 `create-agents` 的 `read_estimate.py` 確認產出能被讀回成估算表：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s create-agents,read-excel,create-todo
+```
+
+手上只有零散的工作清單、還沒有估算表時，加裝 `create-estimate`——它產出估算表後會用 `create-agents` 的 `read_estimate.py` 讀回驗證，所以要一起裝：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s create-estimate,create-agents,read-excel
+```
+
+只想單獨試 `read-excel`（跟工時估算表無關的場合也能用）可以只裝它：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s read-excel
+```
+
+`freedom-reports` 跟其他技能無關，需要另外裝：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-reports
+```
+
+### 方法 2：clone + 符號連結
+
+想跟著改技能內容的話用這個，改完立即生效，不必重裝：
+
+```bash
+git clone https://github.com/joshlee1127/my-skills.git
+```
+
+**Windows**（需開發人員模式或系統管理員權限）：
+
+```powershell
+New-Item -ItemType SymbolicLink `
+  -Path "$env:USERPROFILE\.claude\skills\create-estimate" `
+  -Target "<clone 路徑>\skills\create-estimate"
+New-Item -ItemType SymbolicLink `
+  -Path "$env:USERPROFILE\.claude\skills\create-agents" `
+  -Target "<clone 路徑>\skills\create-agents"
+New-Item -ItemType SymbolicLink `
+  -Path "$env:USERPROFILE\.claude\skills\read-excel" `
+  -Target "<clone 路徑>\skills\read-excel"
+New-Item -ItemType SymbolicLink `
+  -Path "$env:USERPROFILE\.claude\skills\create-todo" `
+  -Target "<clone 路徑>\skills\create-todo"
+New-Item -ItemType SymbolicLink `
+  -Path "$env:USERPROFILE\.claude\skills\freedom-reports" `
+  -Target "<clone 路徑>\skills\freedom-reports"
+```
+
+**macOS / Linux**：
+
+```bash
+ln -s "$(pwd)/skills/create-estimate" ~/.claude/skills/create-estimate
+ln -s "$(pwd)/skills/create-agents" ~/.claude/skills/create-agents
+ln -s "$(pwd)/skills/read-excel" ~/.claude/skills/read-excel
+ln -s "$(pwd)/skills/create-todo" ~/.claude/skills/create-todo
+ln -s "$(pwd)/skills/freedom-reports" ~/.claude/skills/freedom-reports
+```
+
+### 方法 3：直接複製
+
+不想處理符號連結權限就複製資料夾：
+
+```bash
+cp -r skills/create-estimate skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports ~/.claude/skills/
+```
+
+### 需求
+
+- **Claude Code**（技能本體）
+- **git**（`create-agents` 的 git 控管用；沒有也能跑，會降級只用 progress.md）
+- **Python 3.8+** 與 **openpyxl**（讀寫 xlsx 用，`create-agents`／`read-excel`／`create-todo` 需要）：
+
+```bash
+pip install openpyxl
+```
+
+- **LibreOffice**（選用，`create-todo` 的檢查腳本用來重算公式；沒裝會略過這項檢查）
+- **python-pptx**（`freedom-reports` 需要，讀寫模板 pptx 用）：
+
+```bash
+pip install python-pptx
+```
+
+安裝完可以驗一下技能有沒有被認出來——在 Claude Code 執行 `/create-agents`，或跑「使用 › 直接跑腳本」一節的指令。
+
+---
+
 ## create-estimate
 
 ### 解決什麼問題
@@ -59,7 +170,7 @@ python skills/create-estimate/scripts/build_estimate.py --spec spec.json --out c
 | 驗收項目   | §4 驗收標準、§8 文件驗證、§11 交付前 checklist                                               |
 | L1/L2 工時 | **不寫進去**——工時是報價資訊，不是執行邊界                                              |
 
-技能也會依作業項目的動詞判定專案性質（**唯讀健檢** vs **變更型導入**），這決定 §10 安全性的基調——寫錯會讓代理人在客戶生產環境上做錯事。
+技能也會依作業項目的動詞提出專案性質的建議（**唯讀健檢**／**日常維運**／**變更型導入**／**混合**），並一律請使用者確認。這決定 §10 安全性的基調與 §13 的分支策略——寫錯會讓代理人在客戶生產環境上做錯事。
 
 **`progress.md`** — 由估算表整張展開的計畫表兼進度表。所有作業項目一開始就在裡面，狀態預設「未開始」，檔頭帶覆蓋率統計。
 
@@ -67,14 +178,27 @@ python skills/create-estimate/scripts/build_estimate.py --spec spec.json --out c
 
 **`.githooks/`（git 控管）** — progress.md 管計畫與覆蓋率，git 管證據、驗證與回溯，兩者固定並用。`git_gate.py` 被複製進專案並掛成 commit-msg hook：
 
-| 環節       | 做什麼                                                                                                                  |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 環節       | 做什麼                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------ |
 | 開始前檢查 | `preflight`：工作區乾淨、`data/` 已排除、沒有殘留的「進行中」、「已完成」都有對應 commit；印出基準 commit 寫進提示檔 |
-| 原子提交   | `commit`：一個項次一個「完成」commit，交付物＋提示檔＋progress.md 狀態一起進退；只 add 明確路徑                       |
-| 提交前驗證 | hook：路徑白名單（擋 `data/`、金鑰檔）、機敏掃描、progress.md 不得新增列且只改宣告的項次、commit 訊息格式             |
-| 回溯       | `revert`（不改寫歷史）、`log --item`、里程碑／交付標記；變更型案子一項次一分支，`--no-ff` 合回                       |
+| 原子提交   | `commit`：一個項次一個「完成」commit，交付物＋提示檔＋progress.md 狀態一起進退；只 add 明確路徑                        |
+| 提交前驗證 | hook：路徑白名單（擋 `data/`、金鑰檔）、機敏掃描、progress.md 不得新增列且只改宣告的項次、commit 訊息格式              |
+| 回溯       | `revert`（不改寫歷史）、`log --item`、里程碑／交付標記；變更型案子一項次一分支，`--no-ff` 合回                     |
 
 不會 push、不會 reset --hard。專案不是 git repo 且使用者不同意 `git init` 時，降級只用 progress.md，AGENTS.md 會註明沒有提交驗證與回溯能力。
+
+### 產出後，代理人怎麼逐項工作
+
+AGENTS.md §2 規定代理人**一次只處理一個項次**，每個項次都走同一個循環：
+
+```
+讀 progress.md 挑一個項次 ─▶ preflight（工作區乾淨？基準 commit）─▶ 寫 prompts/<項次>.md、狀態改「進行中」
+   ─▶ 使用者核准 ─▶ [項次] 提示 commit ─▶ 依提示執行 ─▶ §11 檢查
+   ─▶ 狀態改「已完成」＋交付物 ─▶ [項次] 完成 commit（hook 驗證）─▶ 回到第一步
+```
+
+提示檔要等到即將動手才寫，一次一份，使用者才能逐項把關，不會變成只能整批核准。
+提交前驗證沒過就不提交，項次維持「進行中」，代理人回報原因後停下來。
 
 ---
 
@@ -179,106 +303,6 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-reports
 
 ---
 
-## 安裝
-
-### 方法 1：npx（推薦）
-
-```bash
-npx skills add https://github.com/joshlee1127/my-skills.git -s create-agents,read-excel
-```
-
-`-s create-agents,read-excel` 確保兩個技能一起裝進來——`create-agents` 讀取非估算表結構的 Excel 檔案時會呼叫 `read-excel`，少裝了會在執行到那一步時失敗。安裝到 `~/.claude/skills/`，之後要更新重跑同一行即可。
-
-要用 `create-todo` 的話一起裝 `create-agents` 與 `read-excel`——它用 `read-excel` 看範本結構，最後再用 `create-agents` 的 `read_estimate.py` 確認產出能被讀回成估算表：
-
-```bash
-npx skills add https://github.com/joshlee1127/my-skills.git -s create-agents,read-excel,create-todo
-```
-
-手上只有零散的工作清單、還沒有估算表時，加裝 `create-estimate`——它產出估算表後會用 `create-agents` 的 `read_estimate.py` 讀回驗證，所以要一起裝：
-
-```bash
-npx skills add https://github.com/joshlee1127/my-skills.git -s create-estimate,create-agents,read-excel
-```
-
-只想單獨試 `read-excel`（跟工時估算表無關的場合也能用）可以只裝它：
-
-```bash
-npx skills add https://github.com/joshlee1127/my-skills.git -s read-excel
-```
-
-`freedom-reports` 跟其他技能無關，需要另外裝：
-
-```bash
-npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-reports
-```
-
-### 方法 2：clone + 符號連結
-
-想跟著改技能內容的話用這個，改完立即生效，不必重裝：
-
-```bash
-git clone https://github.com/joshlee1127/my-skills.git
-```
-
-**Windows**（需開發人員模式或系統管理員權限）：
-
-```powershell
-New-Item -ItemType SymbolicLink `
-  -Path "$env:USERPROFILE\.claude\skills\create-estimate" `
-  -Target "<clone 路徑>\skills\create-estimate"
-New-Item -ItemType SymbolicLink `
-  -Path "$env:USERPROFILE\.claude\skills\create-agents" `
-  -Target "<clone 路徑>\skills\create-agents"
-New-Item -ItemType SymbolicLink `
-  -Path "$env:USERPROFILE\.claude\skills\read-excel" `
-  -Target "<clone 路徑>\skills\read-excel"
-New-Item -ItemType SymbolicLink `
-  -Path "$env:USERPROFILE\.claude\skills\create-todo" `
-  -Target "<clone 路徑>\skills\create-todo"
-New-Item -ItemType SymbolicLink `
-  -Path "$env:USERPROFILE\.claude\skills\freedom-reports" `
-  -Target "<clone 路徑>\skills\freedom-reports"
-```
-
-**macOS / Linux**：
-
-```bash
-ln -s "$(pwd)/skills/create-estimate" ~/.claude/skills/create-estimate
-ln -s "$(pwd)/skills/create-agents" ~/.claude/skills/create-agents
-ln -s "$(pwd)/skills/read-excel" ~/.claude/skills/read-excel
-ln -s "$(pwd)/skills/create-todo" ~/.claude/skills/create-todo
-ln -s "$(pwd)/skills/freedom-reports" ~/.claude/skills/freedom-reports
-```
-
-### 方法 3：直接複製
-
-不想處理符號連結權限就複製資料夾：
-
-```bash
-cp -r skills/create-estimate skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports ~/.claude/skills/
-```
-
-### 需求
-
-- **Claude Code**（技能本體）
-- **Python 3.8+** 與 **openpyxl**（讀寫 xlsx 用，`create-agents`／`read-excel`／`create-todo` 需要）：
-
-```bash
-pip install openpyxl
-```
-
-- **LibreOffice**（選用，`create-todo` 的檢查腳本用來重算公式；沒裝會略過這項檢查）
-- **python-pptx**（`freedom-reports` 需要，讀寫模板 pptx 用）：
-
-```bash
-pip install python-pptx
-```
-
-安裝完可以驗一下技能有沒有被認出來——在 Claude Code 執行 `/create-agents`，或直接跑下面的腳本。
-
----
-
 ## 使用
 
 ### 在 Claude Code 裡
@@ -289,7 +313,7 @@ pip install python-pptx
 依照 context/工時估算表.xlsx 產生 AGENTS.md
 ```
 
-技能會解析估算表 → 判定專案性質 → 盤點已安裝的技能做對應 → 對缺口跑 `npx skills find` 搜 skills.sh 並過濾 → 寫出 `AGENTS.md` → 展開 `progress.md`。過程中需要補的資訊（客戶名稱、交付路徑約定等）會一次問完。
+技能會解析估算表 → 確認專案性質 → 盤點已安裝的技能做對應 → 對缺口跑 `npx skills find` 搜 skills.sh 並過濾 → 展開 `progress.md` → 設定 git 控管（安裝 hook）→ 寫出 `AGENTS.md`、`CLAUDE.md` → 以 `[init]` commit 提交。過程中需要補的資訊（客戶名稱、交付路徑約定、要不要 `git init` 與安裝 hook 等）會一次問完。
 
 搜到的技能只會進 §3 的「建議安裝」區並附安裝指令與使用限制，**不會自行安裝，也不會被當成可用技能**。搜尋結果會先過濾掉攻擊性技能——實測搜 `active directory`，前五名有四個是紅隊攻擊技能，把那種東西掛進客戶唯讀健檢是事故等級的錯誤。
 
@@ -313,7 +337,26 @@ python skills/create-agents/scripts/read_estimate.py <估算表.md> --format md
 
 > **Windows 提醒**：腳本一律以 UTF-8 位元組輸出。用管線接給另一支程式時對方可能以 cp950 解碼而讀成亂碼，需要接續處理請用 `--out` 直接寫檔。
 
-`init_progress.py` **重跑是安全的**：以作業項目為鍵保留既有狀態，只補新增項目；估算表改版後被刪掉的項目會移到檔尾「估算表已無此項」等人工確認，不會靜靜消失。所以估算表變更時直接重跑，不要手工同步。
+`init_progress.py` **重跑是安全的**：以作業項目為鍵保留既有狀態，只補新增項目；估算表改版後被刪掉的項目會移到檔尾「估算表已無此項」等人工確認，不會靜靜消失。所以估算表變更時直接重跑，不要手工同步，重跑後以 `[sync]` commit 提交。
+
+git 控管在專案根目錄執行（安裝後腳本在 `.githooks/git_gate.py`）：
+
+```bash
+python skills/create-agents/scripts/git_gate.py install-hooks          # 複製到 .githooks/、設定 core.hooksPath
+python .githooks/git_gate.py preflight --item 2.3                      # 開始前檢查，印出基準 commit
+python .githooks/git_gate.py commit --item 2.3 --kind 完成 --summary "AD 帳號盤點報告" \
+    --files doc/2.3-ad.md --prompt prompts/ad.md --base <基準 commit> --verified "連結檢查通過"
+python .githooks/git_gate.py verify                                    # 手動試跑提交前驗證
+python .githooks/git_gate.py log --item 2.3                            # 某項次的所有 commit
+python .githooks/git_gate.py revert <sha>                              # 回溯（交付物與狀態一起退回）
+python .githooks/git_gate.py branch --item 2.3 --slug fw-rules         # 變更型：開項次分支
+python .githooks/git_gate.py merge --item 2.3 --summary "防火牆規則調整"  # 以 --no-ff 合回主線
+python .githooks/git_gate.py tag --milestone "2. AD 盤點"               # 分類完成時打里程碑；交付用 --delivery v1
+```
+
+commit 訊息第一行固定為 `[項次] 動作：摘要`，動作只有 提示／完成／延後／不適用／修正（不得改狀態）／合併。
+機敏掃描誤判時，經使用者同意可在該行加註 `gitgate:allow`，或把路徑加進 `.githooks/gate.json` 的 `allow`。
+`core.hooksPath` 不會跟著 repo 走，換一台電腦 clone 後要再跑一次 `install-hooks`。
 
 ---
 
@@ -388,7 +431,7 @@ my-skills/
 │   ├── AWS健檢工時估算(範例假資料).xlsx  # 可直接試跑的假資料估算表（xlsx）
 │   └── Azure儲存體健檢工時估算(範例假資料).md  # 同上（markdown 格式）
 ├── tests/
-│   └── test_skills.py                # 四個技能腳本的冒煙測試（只用 examples/ 假資料）
+│   └── test_skills.py                # 技能腳本的冒煙測試（只用 examples/ 假資料）
 ├── output/                           # 本機產出（不進版控）
 └── context/                          # 專案來源資料（不進版控）
 ```
@@ -408,10 +451,11 @@ python skills/create-agents/scripts/read_estimate.py "examples/Azure儲存體健
 python -m unittest discover -s tests -v
 ```
 
-只用標準函式庫，以 CLI 呼叫各腳本（測的就是代理人實際會下的指令），約 7 秒。涵蓋：
+只用標準函式庫，以 CLI 呼叫各腳本（測的就是代理人實際會下的指令），約 20 秒。涵蓋：
 
 - `read_estimate.py`：xlsx／md 範例解析、md 欄名寫錯或沒寫欄名時收進 `extra` 並示警、總計列不蓋掉小計
 - `init_progress.py`：展開列數、重跑保留狀態、估算表刪掉的項目移到「估算表已無此項」
+- `git_gate.py`：在暫存目錄建 repo 走一輪——非 repo 時降級、原子提交只含宣告的檔案、revert 後交付物與狀態一起退回、`data/` 與帳密被擋且暫存區不殘留、hook 擋下 progress.md 新增列與不合格式的 commit 訊息、「修正」commit 不得改狀態（沒裝 git 時自動略過）
 - `build_todo.py`／`check_todo.py`：md 與 xlsx 產出後能通過檢查並被讀回成估算表、數字被改壞時檢查會 FAIL、格式不符／數量與清單不一致／項次重複時拒絕產出
 - `build_estimate.py`：md 與 xlsx 產出後能被讀回成估算表、沒寫的數量不會被補、重複項次／非數字數量／帳密值會被擋下
 - `read_excel.py`：列工作表、傾印 JSON
