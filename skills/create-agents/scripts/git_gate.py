@@ -19,8 +19,8 @@ progress.md 管「計畫與覆蓋率」，git 管「證據、驗證與回溯」�
         提交前驗證（commit-msg hook 也呼叫這個）：暫存檔白名單、機敏掃描、progress.md 範圍、
         commit 訊息格式。
 
-    python git_gate.py install-hooks [--allow <估算表路徑>]
-        把自己與 commit-msg hook 放進 .githooks/ 並設定 core.hooksPath；估算表寫進 gate.json 的 allow；
+    python git_gate.py install-hooks [--allow <估算表路徑> [<原始需求文件> ...]]
+        把自己與 commit-msg hook 放進 .githooks/ 並設定 core.hooksPath；估算表與原始需求文件寫進 gate.json 的 allow；
         .gitignore 補上 data/、.claude/settings.local.json。.claude/skills/ 底下的 symlink 會被擋下不進版控
         （建議用 npx skills add ... --copy 安裝成實體目錄）。
         .agents/skills/、skills-lock.json 預設就允許進版控——技能要跟著專案走。
@@ -50,7 +50,7 @@ HOOK_DIR = ".githooks"
 GATE_CONFIG = HOOK_DIR + "/gate.json"
 
 # 允許進版控的路徑（前綴以 / 結尾者為目錄）。其他路徑要在 .githooks/gate.json 的 allow 明確加入
-# （估算表由 install-hooks --allow 寫進去）。
+# （估算表與原始需求文件由 install-hooks --allow 寫進去）。
 # .agents/skills/、.claude/skills/（實體目錄）、skills-lock.json 要跟著專案走：換機器、換代理人才拿得到同一批技能。
 SKILL_PATHS = [".agents/skills/", ".claude/skills/", "skills-lock.json"]
 DEFAULT_ALLOW = ["doc/", "prompts/", "scripts/", HOOK_DIR + "/", PROGRESS, "AGENTS.md", "CLAUDE.md",
@@ -680,7 +680,7 @@ def ensure_gitignore(repo):
 
 
 def add_allow(repo, paths):
-    """把要跟著專案走的檔案（估算表等）寫進 .githooks/gate.json 的 allow。"""
+    """把要跟著專案走的檔案（估算表、原始需求文件）寫進 .githooks/gate.json 的 allow。"""
     cfg_path = os.path.join(repo, GATE_CONFIG)
     cfg = {}
     if os.path.exists(cfg_path):
@@ -867,7 +867,7 @@ def main():
     p.set_defaults(func=cmd_commit)
 
     p = sub.add_parser("install-hooks", help="安裝 commit-msg hook 到 .githooks/")
-    p.add_argument("--allow", nargs="*", help="要跟著專案走的額外檔案（估算表路徑），寫進 .githooks/gate.json")
+    p.add_argument("--allow", nargs="*", help="要跟著專案走的範圍來源（估算表、原始需求文件），寫進 .githooks/gate.json")
     p.set_defaults(func=cmd_install_hooks)
 
     p = sub.add_parser("branch", help="變更型案子：開項次分支")
