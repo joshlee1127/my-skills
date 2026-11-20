@@ -97,6 +97,11 @@ python <skill>/scripts/git_gate.py install-hooks --allow <估算表路徑>   # �
   - 估算表用 `--allow` 寫進 `.githooks/gate.json`。估算表在專案目錄外時，先複製進 `context/` 再指給 `--allow`，AGENTS.md §1 也寫這個專案內的路徑。`context/` 其他檔案（客戶架構圖等）不會一起放行，要進版控得另外問使用者。
   - `.agents/skills/`、`skills-lock.json`、`.claude/skills/` 底下的實體目錄預設就允許進版控。
   - `.claude/skills/` 底下若是 symlink（`npx skills add` 預設會建），會被擋下不進版控——Windows clone 後會壞，或被 git 穿過連結另存一份而各自漂移。問使用者要用 `--copy` 重裝成實體目錄（建議，clone 下來就能用），還是加進 `.gitignore`、讓接手的人用 `npx skills experimental_install` 重建。
+- **hook 擋下 commit 時**：先判斷是不是誤判（命中的是程式碼裡的偵測規則、範例、文件說明）。
+  - 誤判：一次列出所有被擋的檔案與行，向使用者說明一次，同意後在那些行加註 `gitgate:allow` 再提交；同一個問題（含 `.agents/`、`.claude/` 兩份副本）不要逐檔重問。
+  - 真的憑證：遮罩後再提交。
+  - 不用 `--no-verify` 繞過——閘門就失效了。
+  - `.agents/skills/`、`.claude/skills/` 裡的命中只會警告、不擋下（安裝來的技能常含偵測規則），讀過警告確認不是真憑證即可。
 - **不是 repo、使用者也不同意 `git init` 時降級**：AGENTS.md 刪掉 §2 步驟 3／9／12 的 git 動作與整節 §13，
   在 §12 開頭寫明「本案無版控，沒有提交驗證與回溯能力」，略過本步驟其餘部分與步驟 8 的初始 commit。
 - §13 的分支策略依步驟 2 確認的作業性質決定（變更型一項次一分支），寫法見 `references/agents-md-sections.md` §13。

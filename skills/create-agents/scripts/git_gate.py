@@ -76,7 +76,9 @@ COVER_RE = re.compile(r"^覆蓋率：\s*(\d+)\s*/\s*(\d+)\s*項已完成")
 SECRET_BLOCK = [
     ("私鑰", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("AWS Access Key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("Azure 金鑰／連線字串", re.compile(r"AccountKey=[A-Za-z0-9+/=]{20,}|SharedAccessSignature=\S+"
+    # 只認 token 會出現的字元且要夠長——\S+ 會把「偵測金鑰用的正規表示式」本身當成金鑰
+    ("Azure 金鑰／連線字串", re.compile(r"AccountKey=[A-Za-z0-9+/=]{20,}"
+                                    r"|SharedAccessSignature=[A-Za-z0-9%&=+/._:-]{20,}"
                                     r"|[?&]sig=[A-Za-z0-9%]{20,}")),
     ("JWT／Bearer Token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.|Bearer\s+[A-Za-z0-9._-]{20,}")),
     ("帳密指派", re.compile(r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|client[_-]?secret)\b"
@@ -88,6 +90,9 @@ SECRET_WARN = [
 IPV4_RE = re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])")
 MASKED_RE = re.compile(r"^(\*+|x{3,}|X{3,}|•+|#+|<.*|\[.*|\{.*|\(.*|\$.*|%.*|REDACTED.*|已遮罩.*|遮罩.*|略.*)$")
 ALLOW_MARK = "gitgate:allow"
+# 安裝來的技能程式碼（skills-lock.json 有紀錄、非專案交付物）常內含偵測金鑰的規則或範例字串，
+# 命中只警告不擋下，免得每裝一個技能就卡住 commit。
+SKILL_DIRS = (".agents/skills/", ".claude/skills/")
 
 
 # ------------------------------------------------------------------ 輸出與 git
@@ -283,8 +288,12 @@ def check_secrets(repo, errors, warnings):
                 v = m.groupdict().get("v")
                 if v and MASKED_RE.match(v):
                     continue
-                errors.append("%s：疑似%s——「%s」。遮罩後再提交；確定不是機敏資料，在該行加註 %s"
-                              % (current, label, text.strip()[:80], ALLOW_MARK))
+                if current.startswith(SKILL_DIRS):
+                    warnings.append("%s：疑似%s——「%s」。這是安裝的技能程式碼，多半是偵測規則或範例，"
+                                    "請確認不是真的憑證" % (current, label, text.strip()[:80]))
+                else:
+                    errors.append("%s：疑似%s——「%s」。遮罩後再提交；確定不是機敏資料，在該行加註 %s"
+                                  % (current, label, text.strip()[:80], ALLOW_MARK))
                 break
         for label, pat in SECRET_WARN:
             m = pat.search(text)
