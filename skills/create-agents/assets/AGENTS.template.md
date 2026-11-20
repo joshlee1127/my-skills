@@ -85,9 +85,10 @@
 
 | 分類     | 建議技能               | 安裝數 | 安裝指令                                          | 本案用途與限制                                       |
 | -------- | ---------------------- | ------ | ------------------------------------------------- | ---------------------------------------------------- |
-| {{分類}} | `{{owner/repo@skill}}` | {{n}}  | `npx skills add {{owner/repo}} --skill {{skill}}` | {{對應哪幾條項次；本案只用它的哪部分、禁用哪些功能}} |
+| {{分類}} | `{{owner/repo@skill}}` | {{n}}  | `npx skills add {{owner/repo}} --skill {{skill}} --copy` | {{對應哪幾條項次；本案只用它的哪部分、禁用哪些功能}} |
 
 **在使用者明確核准之前，不得自行安裝，也不得假設這些技能已經可用。**
+核准並安裝後，把它移到上一區，以 `[skills] 安裝 <技能名>` commit 提交技能目錄、`skills-lock.json` 與本檔（見 §13）。
 
 ## 沒有對應技能的分類
 
@@ -318,6 +319,16 @@ git log 裡就要有那個項次的「完成」commit 當證據。
 所有檢查由 `.githooks/git_gate.py` 執行，commit-msg hook 會在每次提交前自動跑驗證——
 這些規則不靠記憶遵守，跑不過就是擋下。
 
+## 跟著專案走的檔案
+
+以下檔案要進版控，換機器、換代理人才看得到同一份範圍來源、用同一批技能——preflight 看到它們未提交時，**提交它們，不要為了讓 preflight 通過就加進 `.gitignore`**：
+
+- 估算表 `{{專案內的估算表路徑}}`（已寫進 `.githooks/gate.json` 的 allow）
+- `.agents/skills/`、`skills-lock.json`、`.claude/skills/` 底下的實體目錄
+
+`.claude/skills/` 底下的 symlink 不進版控（hook 會擋下）。改用 `npx skills add ... --copy` 重裝成實體目錄，或加進 `.gitignore` 由接手的人執行 `npx skills experimental_install` 重建——兩者擇一由使用者決定。
+`context/` 底下估算表以外的檔案、`.claude/settings.local.json` 不進版控。
+
 ## 開始前檢查
 
 每個項次開始前執行 `python .githooks/git_gate.py preflight --item <項次>`：
@@ -341,6 +352,7 @@ git log 裡就要有那個項次的「完成」commit 當證據。
   不得使用 `git add -A`、`git add .` 或萬用字元——`data/` 誤入版控幾乎都是這樣發生的。
 - commit 訊息第一行固定為 `[項次] 動作：摘要`。動作只有：提示（→進行中）、完成（→已完成）、
   延後、不適用、修正（已交付項目的勘誤，**不得改狀態**）、合併（分支合回主線）。
+  不屬於任何項次的只有三種：`[init]`（初始建置）、`[sync]`（估算表改版重新展開）、`[skills]`（安裝核准的技能，不得改狀態）。
 - 已提交的 commit 不 amend；要修正就新增一個「修正」commit。
 - 依本流程逐項 commit 已獲授權；**push 不在授權範圍內，每次都要先問使用者**。
 

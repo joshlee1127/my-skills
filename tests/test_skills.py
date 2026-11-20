@@ -287,6 +287,57 @@ class GitGateTest(TempDirCase):
         self.assertNotEqual(code, 0, out)
         self.assertIn("要以 [項次] 開頭", out)
 
+    def test_estimate_and_project_skills_travel_with_repo(self):
+        os.makedirs(self.file("context"))
+        shutil.copyfile(MD_EXAMPLE, self.file("context/task.md"))
+        self.put("context/客戶架構圖.pdf", "pdf")
+        os.makedirs(self.file(".agents/skills/demo"))
+        self.put(".agents/skills/demo/SKILL.md", "# demo\n")
+        self.put("skills-lock.json", '{"version": 1}\n')
+        self.gate("install-hooks", "--allow", "context/task.md")
+        self.put("AGENTS.md", "# AGENTS\n\n§3 已安裝 demo\n")
+        self.git("add", ".githooks", "context/task.md", ".agents/skills", "skills-lock.json", "AGENTS.md")
+        code, out = self.git("commit", "-q", "-m", "[skills] 安裝 demo、同步 AGENTS.md §3")
+        self.assertEqual(code, 0, out)
+
+        self.git("add", "context/客戶架構圖.pdf")      # 估算表以外的 context/ 檔案不放行
+        code, out = self.git("commit", "-q", "-m", "[sync] 架構圖")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("不在允許進版控的路徑內", out)
+        self.git("reset", "-q")
+
+        os.makedirs(self.file(".claude"), exist_ok=True)
+        self.put(".claude/settings.local.json", "{}")
+        self.git("add", "-f", ".claude/settings.local.json")
+        code, out = self.git("commit", "-q", "-m", "[init] 本機設定")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("個人本機設定", out)
+
+    def test_skills_commit_cannot_change_status(self):
+        self.set_status("1.1", "已完成", 1)
+        self.git("add", "progress.md")
+        code, out = self.git("commit", "-q", "-m", "[skills] 安裝 demo")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("[skills] commit 只裝技能", out)
+
+    def test_linked_skill_dir_is_blocked(self):
+        os.makedirs(self.file(".agents/skills/demo"))
+        self.put(".agents/skills/demo/SKILL.md", "# demo\n")
+        os.makedirs(self.file(".claude/skills"))
+        link = os.path.normpath(self.file(".claude/skills/demo"))
+        target = os.path.normpath(self.file(".agents/skills/demo"))
+        try:
+            os.symlink(target, link, target_is_directory=True)
+        except OSError:
+            if os.name != "nt" or subprocess.run(["cmd", "/c", "mklink", "/J", link, target],
+                                                 capture_output=True).returncode != 0:
+                self.skipTest("無法建立 symlink／junction")
+        self.assertIn(".claude/skills/demo 是 symlink", self.gate("preflight", expect=1))   # 工作區有新檔，exit 1
+        self.git("add", ".claude/skills/demo")
+        code, out = self.git("commit", "-q", "-m", "[skills] 安裝 demo")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("是 symlink", out)
+
     def test_fix_commit_cannot_change_status(self):
         self.set_status("1.2", "已完成", 1)
         self.put("doc/1.2.md", "x\n")

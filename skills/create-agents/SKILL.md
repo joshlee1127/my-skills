@@ -87,12 +87,16 @@ progress.md 的狀態是代理人自己填的、沒有佐證；git 只記錄發�
 
 ```bash
 git rev-parse --is-inside-work-tree                 # 事實：先查，不要問
-python <skill>/scripts/git_gate.py install-hooks    # 使用者在步驟 3 同意後才跑
+python <skill>/scripts/git_gate.py install-hooks --allow <估算表路徑>   # 使用者在步驟 3 同意後才跑
 ```
 
 - `install-hooks` 把 `git_gate.py` 複製到專案的 `.githooks/`、寫入 commit-msg hook、設定 `core.hooksPath`。
   放進專案而不是引用技能路徑，是為了換機器、換代理人工具時 hook 照樣跑得動。
-- `.gitignore` 要有 `data/`，沒有就補上（AGENTS.md §7 的前提）。
+- `.gitignore` 會自動補上 `data/`（AGENTS.md §7 的前提）與 `.claude/settings.local.json`。
+- **範圍來源與技能要跟著專案走**，換機器、換代理人才看得到同一份估算表、用同一批技能：
+  - 估算表用 `--allow` 寫進 `.githooks/gate.json`。估算表在專案目錄外時，先複製進 `context/` 再指給 `--allow`，AGENTS.md §1 也寫這個專案內的路徑。`context/` 其他檔案（客戶架構圖等）不會一起放行，要進版控得另外問使用者。
+  - `.agents/skills/`、`skills-lock.json`、`.claude/skills/` 底下的實體目錄預設就允許進版控。
+  - `.claude/skills/` 底下若是 symlink（`npx skills add` 預設會建），會被擋下不進版控——Windows clone 後會壞，或被 git 穿過連結另存一份而各自漂移。問使用者要用 `--copy` 重裝成實體目錄（建議，clone 下來就能用），還是加進 `.gitignore`、讓接手的人用 `npx skills experimental_install` 重建。
 - **不是 repo、使用者也不同意 `git init` 時降級**：AGENTS.md 刪掉 §2 步驟 3／9／12 的 git 動作與整節 §13，
   在 §12 開頭寫明「本案無版控，沒有提交驗證與回溯能力」，略過本步驟其餘部分與步驟 8 的初始 commit。
 - §13 的分支策略依步驟 2 確認的作業性質決定（變更型一項次一分支），寫法見 `references/agents-md-sections.md` §13。
@@ -129,7 +133,7 @@ Claude Code 預設讀 `CLAUDE.md` 不讀 `AGENTS.md`。在專案根目錄補一�
 專案已有非本技能產出的 `CLAUDE.md` 時不要覆蓋：在最前面加上 `@AGENTS.md`，
 並請使用者確認既有內容不會跟新的邊界衝突。
 
-最後以 `[init]` commit 提交本技能的產出（`AGENTS.md`、`CLAUDE.md`、`progress.md`、`.gitignore`、`.githooks/`），用明確路徑 `git add`，不用 `git add -A`。之後每個項次的 preflight 才有乾淨的基準。不 push。
+最後以 `[init]` commit 提交本技能的產出（`AGENTS.md`、`CLAUDE.md`、`progress.md`、`.gitignore`、`.githooks/`），連同要跟著專案走的估算表、`.agents/skills/`、`skills-lock.json`、`.claude/skills/` 的實體目錄，用明確路徑 `git add`，不用 `git add -A`。之後每個項次的 preflight 才有乾淨的基準。不 push。
 
 ### 9. 交付前自我檢查
 
@@ -144,7 +148,7 @@ Claude Code 預設讀 `CLAUDE.md` 不讀 `AGENTS.md`。在專案根目錄補一�
 - [ ] 升級成決策題的追問都已拿到回答
 - [ ] 專案目錄沒有殘留步驟 4 評估技能用的暫存檔
 - [ ] `CLAUDE.md` 已產出或已補上 `@AGENTS.md`，且沒有複製 AGENTS.md 內容
-- [ ] git：`.githooks/` 已安裝、`.gitignore` 含 `data/`、`[init]` commit 已提交、`git_gate.py preflight` 通過；或已降級，AGENTS.md 已刪 §13 並註明無版控
+- [ ] git：`.githooks/` 已安裝、`.gitignore` 含 `data/`、`[init]` commit 已提交（含估算表與專案內技能）、`.claude/skills/` 的 symlink 已依使用者決定處理、`git_gate.py preflight` 通過；或已降級，AGENTS.md 已刪 §13 並註明無版控
 - [ ] §13 風險控制段符合作業性質；變更型／混合型保留「git 回溯不了客戶環境」
 
 ## 常見誤區

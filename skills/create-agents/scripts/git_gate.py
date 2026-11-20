@@ -19,7 +19,11 @@ progress.md 管「計畫與覆蓋率」，git 管「證據、驗證與回溯」�
         提交前驗證（commit-msg hook 也呼叫這個）：暫存檔白名單、機敏掃描、progress.md 範圍、
         commit 訊息格式。
 
-    python git_gate.py install-hooks        把自己與 commit-msg hook 放進 .githooks/ 並設定 core.hooksPath
+    python git_gate.py install-hooks [--allow <估算表路徑>]
+        把自己與 commit-msg hook 放進 .githooks/ 並設定 core.hooksPath；估算表寫進 gate.json 的 allow；
+        .gitignore 補上 data/、.claude/settings.local.json。.claude/skills/ 底下的 symlink 會被擋下不進版控
+        （建議用 npx skills add ... --copy 安裝成實體目錄）。
+        .agents/skills/、skills-lock.json 預設就允許進版控——技能要跟著專案走。
     python git_gate.py branch --item 2.3 --slug fw-rules   變更型案子：開 item/2.3-fw-rules 分支
     python git_gate.py merge --item 2.3 --summary "..." [--into main]   以 --no-ff 合回主線
     python git_gate.py tag --milestone "<分類名>" | --delivery v1       里程碑／交付標記
@@ -43,20 +47,27 @@ import tempfile
 STATUSES = ("未開始", "進行中", "已完成", "延後", "不適用")
 PROGRESS = "progress.md"
 HOOK_DIR = ".githooks"
-GATE_CONFIG = os.path.join(HOOK_DIR, "gate.json")
+GATE_CONFIG = HOOK_DIR + "/gate.json"
 
-# 允許進版控的路徑（前綴以 / 結尾者為目錄）。其他路徑要在 .githooks/gate.json 的 allow 明確加入。
+# 允許進版控的路徑（前綴以 / 結尾者為目錄）。其他路徑要在 .githooks/gate.json 的 allow 明確加入
+# （估算表由 install-hooks --allow 寫進去）。
+# .agents/skills/、.claude/skills/（實體目錄）、skills-lock.json 要跟著專案走：換機器、換代理人才拿得到同一批技能。
+SKILL_PATHS = [".agents/skills/", ".claude/skills/", "skills-lock.json"]
 DEFAULT_ALLOW = ["doc/", "prompts/", "scripts/", HOOK_DIR + "/", PROGRESS, "AGENTS.md", "CLAUDE.md",
-                 ".gitignore", ".gitattributes", "README.md"]
+                 ".gitignore", ".gitattributes", "README.md"] + SKILL_PATHS
 ALWAYS_BLOCK = ["data/"]   # 原始輸出含機敏資料，就算加進 allow 也擋
 BLOCK_NAMES = {".env"}
+LOCAL_NAMES = {"settings.local.json"}   # Claude Code 的個人本機設定
 BLOCK_EXTS = {".pem", ".key", ".pfx", ".p12", ".kdbx", ".ppk", ".jks"}
 
 # commit 訊息：[2.3] 完成：摘要／[2.1-2.9] 提示：摘要／[init] ...／[sync] ...
 SUBJECT_RE = re.compile(r"^\[(?P<tag>[^\]]+)\]\s*(?P<kind>[^：:\s]+)?\s*[：:]?\s*(?P<rest>.*)$")
 ITEM_KINDS = {"提示": "進行中", "完成": "已完成", "延後": "延後", "不適用": "不適用",
               "修正": None, "合併": None}
-SPECIAL_TAGS = {"init", "sync"}   # init：技能產出的初始檔案；sync：估算表改版後重跑 init_progress
+# init：技能產出的初始檔案；sync：估算表改版後重跑 init_progress；
+# skills：安裝使用者核准的技能（.agents/skills/、skills-lock.json）並同步 AGENTS.md §3，不得改 progress.md
+SPECIAL_TAGS = {"init", "sync", "skills"}
+ROW_ADD_TAGS = {"init", "sync"}
 
 ROW_RE = re.compile(r"^\|\s*(?P<no>[^|]*?)\s*\|\s*(?P<task>[^|]+?)\s*\|\s*(?P<status>[^|]*?)\s*\|"
                     r"\s*(?P<date>[^|]*?)\s*\|\s*(?P<note>[^|]*?)\s*\|\s*$")
@@ -222,11 +233,37 @@ def check_paths(files, allow, errors):
         ext = os.path.splitext(name)[1].lower()
         if any(f.startswith(b) for b in ALWAYS_BLOCK):
             errors.append("%s：data/ 是原始輸出（含機敏資料），一律不進版控" % f)
+        elif name in LOCAL_NAMES:
+            errors.append("%s：個人本機設定，不進版控（應在 .gitignore 裡）" % f)
         elif name in BLOCK_NAMES or ext in BLOCK_EXTS:
             errors.append("%s：憑證／金鑰類檔案不得進版控" % f)
         elif not path_allowed(f, allow):
             errors.append("%s：不在允許進版控的路徑內（%s）。確定要納入，請加進 %s 的 allow"
                           % (f, "、".join(allow), GATE_CONFIG))
+
+
+LINK_FIX = ("改用 `npx skills add <來源> --skill <技能名> --copy` 重新安裝，讓 .claude/skills/<技能名> 變成實體目錄再提交"
+            "（clone 下來就能用）；或把它加進 .gitignore，接手的人用 `npx skills experimental_install` 依 skills-lock.json 重建")
+
+
+def check_symlinks(repo, errors):
+    """symlink 不進版控。macOS／Linux 存成 120000，Windows clone 後變成內容是路徑的文字檔；
+    Windows（core.symlinks=false）則會穿過連結把內容當一般檔案再存一份，跟 .agents/skills/ 的實體各自漂移。"""
+    out = git(repo, "diff", "--cached", "--raw", "--diff-filter=ACMR")[1]
+    links = set(skill_links(repo))
+    reported = set()
+    for line in out.splitlines():
+        meta, _, path = line.partition("\t")
+        fields = meta.split()
+        if len(fields) >= 2 and fields[1] == "120000":
+            errors.append("%s：是 symlink，不進版控。%s" % (path, LINK_FIX))
+            continue
+        parts = path.split("/")
+        top = "/".join(parts[:3])
+        if len(parts) > 3 and top in links and top not in reported:
+            reported.add(top)
+            errors.append("%s：是 symlink，git 穿過連結把內容當一般檔案提交，會跟 .agents/skills/ 的實體各自漂移。%s"
+                          % (top, LINK_FIX))
 
 
 def check_secrets(repo, errors, warnings):
@@ -281,7 +318,7 @@ def check_progress_change(repo, subject, files, errors, warnings):
     if head is not None and PROGRESS in files:
         before = {row_key(r): r for r in active_rows(head)}
         added = [r for r in active_rows(staged) if row_key(r) not in before]
-        if added and not (subject and subject["tag"] in SPECIAL_TAGS):
+        if added and not (subject and subject["tag"] in ROW_ADD_TAGS):
             errors.append("progress.md 新增了 %d 列（%s）——不得新增估算表上沒有的列；"
                           "估算表改版時請重跑 init_progress.py，並以 [sync] 提交"
                           % (len(added), "、".join(r["no"] or r["task"] for r in added[:5])))
@@ -292,6 +329,9 @@ def check_progress_change(repo, subject, files, errors, warnings):
                 if b["status"] != r["status"] and not r["date"]:
                     warnings.append("progress.md 項次 %s 改了狀態但沒有填更新日期" % r["no"])
 
+    if subject and subject["tag"] == "skills" and changed:
+        errors.append("[skills] commit 只裝技能與同步 AGENTS.md §3，不得改 progress.md 的狀態（項次 %s）"
+                      % "、".join(r["no"] for _, r in changed))
     if not subject or subject["tag"] in SPECIAL_TAGS or subject.get("free"):
         return
     items, unknown = expand_items(subject["tag"], staged)
@@ -332,7 +372,7 @@ def parse_subject(msg):
     m = SUBJECT_RE.match(first)
     if not m:
         return None, ("commit 訊息第一行要以 [項次] 開頭，例如「[2.3] 完成：AD 帳號盤點報告」；"
-                      "初始檔案用 [init]，估算表重新展開用 [sync]。目前是：「%s」" % first)
+                      "初始檔案用 [init]，估算表重新展開用 [sync]，安裝核准的技能用 [skills]。目前是：「%s」" % first)
     tag, kind = m.group("tag").strip(), (m.group("kind") or "").strip()
     if tag in SPECIAL_TAGS:
         return {"tag": tag, "kind": kind, "line": first}, None
@@ -353,6 +393,7 @@ def run_verify(repo, msg=None, require_msg=False):
     if not files and not staged_files(repo, "D"):
         warnings.append("沒有任何暫存的變更")
     check_paths(files, allow, errors)
+    check_symlinks(repo, errors)
     check_secrets(repo, errors, warnings)
     subject = None
     if msg is not None:
@@ -422,6 +463,24 @@ def cmd_preflight(args):
     if dirty:
         errors.append("工作區有未提交的變更，先問使用者怎麼處理（不要自動 stash、checkout 或丟棄）：\n    "
                       + "\n    ".join(dirty[:20]) + ("\n    ..." if len(dirty) > 20 else ""))
+        try:
+            allow = load_allow(repo)
+        except GitError:
+            allow = list(DEFAULT_ALLOW)
+        travel_targets = SKILL_PATHS + [a for a in allow if a not in DEFAULT_ALLOW]
+        travel = []
+        for l in dirty:
+            p = l[3:].strip().strip('"')
+            if any(t.startswith(p) or p.startswith(t) for t in travel_targets) and has_real_content(repo, p):
+                travel.append(p)
+        if travel:
+            warnings.append("其中 %s 是要跟著專案走的範圍來源／技能，應該進版控而不是加進 .gitignore："
+                            "新裝的技能用 `[skills] 安裝 <技能名>` commit（連同 AGENTS.md §3），"
+                            "估算表改版用 [sync]，初次建置用 [init]" % "、".join(travel))
+    loose = [p for p in skill_links(repo) if not is_ignored(repo, p)]
+    if loose:
+        warnings.append("%s 是 symlink、還沒被 .gitignore 排除——symlink 不進版控，先問使用者選哪一種：%s"
+                        % ("、".join(loose), LINK_FIX))
 
     if git(repo, "check-ignore", "-q", "data/__probe__", check=False)[0] != 0:
         warnings.append("data/ 沒有被 .gitignore 排除——原始輸出可能被誤加入版控")
@@ -557,6 +616,90 @@ exit 1
 """
 
 
+def is_link(path):
+    """symlink 或 Windows junction（npx skills 在 .claude/skills/ 建的連結可能是其中之一）。"""
+    return os.path.islink(path) or bool(getattr(os.path, "isjunction", lambda p: False)(path))
+
+
+def skill_links(repo):
+    """.claude/skills/ 底下的連結，回傳相對路徑（如 .claude/skills/azure-storage）。"""
+    base = os.path.join(repo, ".claude", "skills")
+    if not os.path.isdir(base):
+        return []
+    return [".claude/skills/" + n for n in sorted(os.listdir(base)) if is_link(os.path.join(base, n))]
+
+
+def has_real_content(repo, p):
+    """路徑存在且不是只有技能連結（.claude/ 底下只有 symlink 時不算要進版控的內容）。"""
+    full = os.path.join(repo, p.rstrip("/"))
+    if not os.path.exists(full) or is_link(full):
+        return False
+    if p.rstrip("/") in (".claude", ".claude/skills"):
+        links = set(skill_links(repo))
+        base = os.path.join(repo, ".claude", "skills")
+        real_skills = os.path.isdir(base) and any(".claude/skills/" + n not in links for n in os.listdir(base))
+        if p.rstrip("/") == ".claude/skills":
+            return real_skills
+        others = [n for n in os.listdir(full) if n != "skills" and not is_ignored(repo, ".claude/" + n)]
+        return real_skills or bool(others)
+    return True
+
+
+def is_ignored(repo, rel):
+    return git(repo, "check-ignore", "-q", rel, check=False)[0] == 0
+
+
+def ensure_gitignore(repo):
+    """data/ 與本機設定一律排除；回傳這次新加入的規則。
+    技能連結不自動排除：使用者可能改用 --copy 重裝成實體目錄，排除規則會把它藏起來。"""
+    wanted = ["data/", ".claude/settings.local.json"]
+    path = os.path.join(repo, ".gitignore")
+    existing = ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            existing = f.read()
+    lines = {l.strip() for l in existing.splitlines()}
+    added = [w for w in wanted if w not in lines and w.lstrip("/") not in lines
+             and not is_ignored(repo, w.lstrip("/").rstrip("/") + ("/__probe__" if w.endswith("/") else ""))]
+    if added:
+        with open(path, "a", encoding="utf-8", newline="\n") as f:
+            if existing and not existing.endswith("\n"):
+                f.write("\n")
+            f.write("\n# create-agents：原始輸出與本機設定不進版控\n")
+            f.write("\n".join(added) + "\n")
+    return added
+
+
+def add_allow(repo, paths):
+    """把要跟著專案走的檔案（估算表等）寫進 .githooks/gate.json 的 allow。"""
+    cfg_path = os.path.join(repo, GATE_CONFIG)
+    cfg = {}
+    if os.path.exists(cfg_path):
+        with open(cfg_path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    allow = cfg.setdefault("allow", [])
+    added = []
+    for p in paths:
+        full = p if os.path.isabs(p) else os.path.join(repo, p)   # 相對路徑以專案根目錄為準
+        try:
+            rel = os.path.relpath(os.path.abspath(full), repo).replace("\\", "/")
+        except ValueError:   # Windows 不同磁碟
+            rel = "../"
+        if rel.startswith("../") or not os.path.exists(full):
+            if os.path.exists(full) or rel.startswith("../"):
+                die("[FAIL] %s 在專案目錄外——估算表要先複製進專案（例如 context/）才能跟著專案走" % p)
+            die("[FAIL] %s 不存在（相對路徑以專案根目錄為準）" % p)
+        if rel.startswith("../"):
+            die("[FAIL] %s 在專案目錄外——估算表要先複製進專案（例如 context/）才能跟著專案走" % p)
+        if rel not in allow:
+            allow.append(rel)
+            added.append(rel)
+    with open(cfg_path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    return added
+
+
 def cmd_install_hooks(args):
     repo = toplevel(args.repo)
     hook_dir = os.path.join(repo, HOOK_DIR)
@@ -571,6 +714,15 @@ def cmd_install_hooks(args):
     git(repo, "config", "core.hooksPath", HOOK_DIR)
     emit("[OK] 已寫入 %s/git_gate.py、%s/commit-msg，並設定 core.hooksPath=%s" % (HOOK_DIR, HOOK_DIR, HOOK_DIR),
          sys.stdout)
+    allowed = add_allow(repo, args.allow or [])
+    if allowed:
+        emit("[OK] 已把 %s 加進 %s 的 allow（範圍來源跟著專案走）" % ("、".join(allowed), GATE_CONFIG), sys.stdout)
+    ignored = ensure_gitignore(repo)
+    if ignored:
+        emit("[OK] .gitignore 新增：%s" % "、".join(ignored), sys.stdout)
+    travel = [p for p in SKILL_PATHS + (args.allow or []) if has_real_content(repo, p)]
+    if travel:
+        emit("     要跟著專案走、請在 [init] commit 一起提交：%s" % "、".join(travel), sys.stdout)
     emit("     .githooks/ 要一起提交進版控；換一台機器 clone 後需再跑一次 install-hooks（core.hooksPath 不隨 repo 走）。",
          sys.stdout)
     return 0
@@ -706,6 +858,7 @@ def main():
     p.set_defaults(func=cmd_commit)
 
     p = sub.add_parser("install-hooks", help="安裝 commit-msg hook 到 .githooks/")
+    p.add_argument("--allow", nargs="*", help="要跟著專案走的額外檔案（估算表路徑），寫進 .githooks/gate.json")
     p.set_defaults(func=cmd_install_hooks)
 
     p = sub.add_parser("branch", help="變更型案子：開項次分支")
