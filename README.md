@@ -5,7 +5,7 @@
 目前收錄五個技能：
 
 - **[create-estimate](skills/create-estimate/)** — 把任何條列式的工作項目（會議記錄、Email、客戶需求、訊息）整理成 `create-agents` 讀得懂的標準工時估算表（markdown 或 xlsx），產出後自動用 `read_estimate.py` 讀回驗證。只做格式轉換，不新增項目、不自己編數量／工時／驗收。
-- **[create-agents](skills/create-agents/)** — 把工時估算表轉成該專案專用的 `AGENTS.md` 與 `progress.md`，並補一份 `CLAUDE.md`（匯入 `AGENTS.md`）讓 Claude Code 也讀得到同一份邊界。
+- **[create-agents](skills/create-agents/)** — 把工時估算表轉成該專案專用的 `AGENTS.md` 與 `progress.md`，並補一份 `CLAUDE.md`（匯入 `AGENTS.md`）讓 Claude Code 也讀得到同一份邊界；再裝上 git 控管閘門（開始前檢查、原子提交、提交前驗證 hook、回溯），讓每個「已完成」都有 commit 當證據。
 - **[read-excel](skills/read-excel/)** — 快速、唯讀讀取任意 .xlsx／.xlsm 檔案內容，`create-agents` 讀取非工時估算表結構的 Excel 檔案時會用到，安裝 `create-agents` 時會一併安裝。
 - **[create-todo](skills/create-todo/)** — 盤點／健檢做完後，把盤點文件裡的建議、限制說明、待確認事項，以及 `progress.md` 上延後的項次，整理成沿用原工時估算表版式的待辦清單（原表 xlsx 就出 xlsx、markdown 就出 markdown），可直接當下一階段的報價草稿，也能再餵回 `create-agents`。
 - **[freedom-reports](skills/freedom-reports/)** — 用自由系統的官方簡報模板產出 PPTX，帶公司配色/字型/頁尾頁碼，以及一整套可重複使用的 IT/網路圖示與兩張拓樸圖範例，用來畫架構圖；也能把 `create-agents` 流程的盤點成果（`doc/`、`progress.md`）做成健檢報告簡報。腳本與其他技能互不依賴，需要另外安裝。
@@ -46,9 +46,9 @@ python skills/create-estimate/scripts/build_estimate.py --spec spec.json --out c
 
 估算表可以是 **xlsx** 或 **markdown**（`## 分類`／`### 項次 作業項目`／`- 欄名：值` 條列，範例見 `skills/create-agents/references/estimate-input.md`），腳本依副檔名自動判斷。
 
-### 產出兩份檔案
+### 產出的檔案
 
-**`AGENTS.md`** — 12 節的專案代理人指引，各節內容從估算表的欄位推導：
+**`AGENTS.md`** — 13 節的專案代理人指引，各節內容從估算表的欄位推導：
 
 | 估算表欄位 | 產出到                                                                                          |
 | ---------- | ----------------------------------------------------------------------------------------------- |
@@ -64,6 +64,17 @@ python skills/create-estimate/scripts/build_estimate.py --spec spec.json --out c
 **`progress.md`** — 由估算表整張展開的計畫表兼進度表。所有作業項目一開始就在裡面，狀態預設「未開始」，檔頭帶覆蓋率統計。
 
 這是刻意的設計：邊做邊長的進度檔只回答得了「做過什麼」，回答不了「還剩多少沒做」，而後者才是專案中期會被問到的問題。
+
+**`.githooks/`（git 控管）** — progress.md 管計畫與覆蓋率，git 管證據、驗證與回溯，兩者固定並用。`git_gate.py` 被複製進專案並掛成 commit-msg hook：
+
+| 環節       | 做什麼                                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 開始前檢查 | `preflight`：工作區乾淨、`data/` 已排除、沒有殘留的「進行中」、「已完成」都有對應 commit；印出基準 commit 寫進提示檔 |
+| 原子提交   | `commit`：一個項次一個「完成」commit，交付物＋提示檔＋progress.md 狀態一起進退；只 add 明確路徑                       |
+| 提交前驗證 | hook：路徑白名單（擋 `data/`、金鑰檔）、機敏掃描、progress.md 不得新增列且只改宣告的項次、commit 訊息格式             |
+| 回溯       | `revert`（不改寫歷史）、`log --item`、里程碑／交付標記；變更型案子一項次一分支，`--no-ff` 合回                       |
+
+不會 push、不會 reset --hard。專案不是 git repo 且使用者不同意 `git init` 時，降級只用 progress.md，AGENTS.md 會註明沒有提交驗證與回溯能力。
 
 ---
 
@@ -341,17 +352,18 @@ my-skills/
 │   └── references/
 │       └── spec-format.md            # spec.json 格式與輸出對照
 ├── skills/create-agents/
-│   ├── SKILL.md                      # 主流程（8 步）+ 欄位→節次對照 + 交付前檢查
+│   ├── SKILL.md                      # 主流程（9 步）+ 欄位→節次對照 + 交付前檢查
 │   ├── scripts/
 │   │   ├── read_estimate.py          # 估算表（xlsx／md）→ JSON / 大綱（工時估算表專用，懂欄位語意）
-│   │   └── init_progress.py          # 估算表 → progress.md（可安全重跑）
+│   │   ├── init_progress.py          # 估算表 → progress.md（可安全重跑）
+│   │   └── git_gate.py               # git 控管：preflight／commit／verify hook／revert／分支與標記
 │   ├── references/
 │   │   ├── estimate-input.md         # 估算表輸入格式（xlsx／md）、warnings 處理、非標準來源
 │   │   ├── clarifying-questions.md   # 追問協議：事實自己查、只問決策、一輪問完
-│   │   ├── agents-md-sections.md     # 12 節逐節撰寫指引，含好／壞對照
+│   │   ├── agents-md-sections.md     # 13 節逐節撰寫指引，含好／壞對照
 │   │   └── skill-mapping.md          # §3 技能對應原則
 │   └── assets/
-│       └── AGENTS.template.md        # 12 節骨架範本
+│       └── AGENTS.template.md        # 13 節骨架範本
 ├── skills/read-excel/
 │   ├── SKILL.md                      # 唯讀讀取任意 .xlsx／.xlsm，不假設表格結構
 │   └── scripts/

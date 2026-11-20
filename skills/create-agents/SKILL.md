@@ -1,6 +1,6 @@
 ---
 name: create-agents
-description: 從工時估算表（xlsx 或 markdown）產出該專案專用的 AGENTS.md 代理人指引、progress.md 進度表，以及匯入 AGENTS.md 的 CLAUDE.md，把表上的作業範圍原封不動轉成代理人的工作邊界。使用者拿工時估算表、報價單、SOW、專案範圍表要產生 AGENTS.md／CLAUDE.md／專案代理人規範，或要檢查既有 AGENTS.md 是否仍與估算表一致時使用。
+description: 從工時估算表（xlsx 或 markdown）產出該專案專用的 AGENTS.md 代理人指引、progress.md 進度表、匯入 AGENTS.md 的 CLAUDE.md，以及 git 控管閘門（開始前檢查、原子提交、提交前驗證 hook、回溯），把表上的作業範圍原封不動轉成代理人的工作邊界。使用者拿工時估算表、報價單、SOW、專案範圍表要產生 AGENTS.md／CLAUDE.md／專案代理人規範，或要檢查既有 AGENTS.md 是否仍與估算表一致時使用。
 ---
 
 # 工時估算表 → AGENTS.md
@@ -51,6 +51,7 @@ xlsx 與 markdown 都能讀，依副檔名判斷。**先看輸出開頭的 ⚠�
 - 交付文件與原始資料的存放位置約定（`doc/`、`data/`、是否進版控）
 - 是否需要同步到外部平台（SharePoint、Notion…）；確定要同步後，下一輪才問方向限制
 - 已安裝／可用的技能清單（見步驟 4）
+- 版控（見步驟 6）：是不是 git repo 自己查；不是就問要不要 `git init`。是 repo 或同意 init 時，同一輪問能否安裝 commit-msg hook（會設定 `core.hooksPath`）並由技能做初始 commit
 
 推得出來的不要問：專案名稱通常在檔名或表頭，據點與設備型號通常散在備註欄。
 
@@ -76,9 +77,27 @@ python <skill>/scripts/init_progress.py <估算表路徑> --out progress.md
 
 把估算表整張展開成「未開始」的進度表，是下一步核對「§1 每條都指回項次」「§4 涵蓋項次沒漏」的依據。
 邊做邊長的進度檔只回答得了「做過什麼」，回答不了「還剩多少沒做」。
-重跑是安全的（保留既有狀態，估算表刪掉的項目移到檔尾等人工確認），估算表變更時直接重跑。
+重跑是安全的（保留既有狀態，估算表刪掉的項目移到檔尾等人工確認），估算表變更時直接重跑，重跑後以 `[sync]` commit 提交（唯一允許 progress.md 新增列的 commit）。
 
-### 6. 寫出 AGENTS.md
+### 6. 設定 git 控管
+
+progress.md 管**計畫與覆蓋率**，git 管**證據、驗證與回溯**，兩者固定並用，不讓使用者二選一。
+progress.md 的狀態是代理人自己填的、沒有佐證；git 只記錄發生過的事、算不出剩餘工作——
+把狀態變更和交付物綁在同一個 commit，兩邊的缺口才互相補上。
+
+```bash
+git rev-parse --is-inside-work-tree                 # 事實：先查，不要問
+python <skill>/scripts/git_gate.py install-hooks    # 使用者在步驟 3 同意後才跑
+```
+
+- `install-hooks` 把 `git_gate.py` 複製到專案的 `.githooks/`、寫入 commit-msg hook、設定 `core.hooksPath`。
+  放進專案而不是引用技能路徑，是為了換機器、換代理人工具時 hook 照樣跑得動。
+- `.gitignore` 要有 `data/`，沒有就補上（AGENTS.md §7 的前提）。
+- **不是 repo、使用者也不同意 `git init` 時降級**：AGENTS.md 刪掉 §2 步驟 3／9／12 的 git 動作與整節 §13，
+  在 §12 開頭寫明「本案無版控，沒有提交驗證與回溯能力」，略過本步驟其餘部分與步驟 8 的初始 commit。
+- §13 的分支策略依步驟 2 確認的作業性質決定（變更型一項次一分支），寫法見 `references/agents-md-sections.md` §13。
+
+### 7. 寫出 AGENTS.md
 
 用 `assets/AGENTS.template.md` 當骨架，**寫每一節前先讀 `references/agents-md-sections.md` 對應段落**
 （撰寫要點與好壞對照）。欄位到節次的對照是這份技能的核心：
@@ -96,7 +115,7 @@ python <skill>/scripts/init_progress.py <估算表路徑> --out progress.md
 某個項次該歸哪份提示檔、或驗收標準不夠具體到能當「完成」判準時，問，不要腦補。
 最後把估算表路徑寫進 §1 開頭（「依 `<估算表檔名>` 整理」），之後才找得到範圍來源。
 
-### 7. 產出 CLAUDE.md
+### 8. 產出 CLAUDE.md
 
 Claude Code 預設讀 `CLAUDE.md` 不讀 `AGENTS.md`。在專案根目錄補一份只有匯入語法的 `CLAUDE.md`：
 
@@ -110,7 +129,9 @@ Claude Code 預設讀 `CLAUDE.md` 不讀 `AGENTS.md`。在專案根目錄補一�
 專案已有非本技能產出的 `CLAUDE.md` 時不要覆蓋：在最前面加上 `@AGENTS.md`，
 並請使用者確認既有內容不會跟新的邊界衝突。
 
-### 8. 交付前自我檢查
+最後以 `[init]` commit 提交本技能的產出（`AGENTS.md`、`CLAUDE.md`、`progress.md`、`.gitignore`、`.githooks/`），用明確路徑 `git add`，不用 `git add -A`。之後每個項次的 preflight 才有乾淨的基準。不 push。
+
+### 9. 交付前自我檢查
 
 - [ ] §1 每一條都能指回估算表的項次，沒有表上沒有的；每個分類都有出現（含「其他」類的 PM、應變工時）
 - [ ] §3「已安裝」區的技能都真實存在；「建議安裝」區分開列，每條附安裝指令（無 `-g`、無預加 `--agent`）、安裝數與本案限制
@@ -123,6 +144,8 @@ Claude Code 預設讀 `CLAUDE.md` 不讀 `AGENTS.md`。在專案根目錄補一�
 - [ ] 升級成決策題的追問都已拿到回答
 - [ ] 專案目錄沒有殘留步驟 4 評估技能用的暫存檔
 - [ ] `CLAUDE.md` 已產出或已補上 `@AGENTS.md`，且沒有複製 AGENTS.md 內容
+- [ ] git：`.githooks/` 已安裝、`.gitignore` 含 `data/`、`[init]` commit 已提交、`git_gate.py preflight` 通過；或已降級，AGENTS.md 已刪 §13 並註明無版控
+- [ ] §13 風險控制段符合作業性質；變更型／混合型保留「git 回溯不了客戶環境」
 
 ## 常見誤區
 
@@ -134,5 +157,8 @@ Claude Code 預設讀 `CLAUDE.md` 不讀 `AGENTS.md`。在專案根目錄補一�
 
 **把工時寫進去。** 代理人不需要知道這件事估 240 分鐘，寫進去只會讓它自我設限或洩漏報價資訊。
 
-**§4 提示檔一次生成一批。** 提示檔要在**即將動手做那一項**時才生成、一次一份（範本 §2 步驟 2／7／12 與 §4 開頭）。
+**§4 提示檔一次生成一批。** 提示檔要在**即將動手做那一項**時才生成、一次一份（範本 §2 步驟 2／8／13 與 §4 開頭）。
 一次生成一批，使用者只能整批核准，逐項把關的設計就失效了。
+
+**把 git 當成客戶環境的回復手段。** `git revert` 只退得回 repo 裡的文件，退不回已經套用到客戶設備的變更。
+變更型案子的回復計畫與變更前備份一樣不能省。

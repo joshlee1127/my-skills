@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""四個技能腳本的冒煙測試：一個指令確認改完沒有把既有流程弄壞。
+"""技能腳本的冒煙測試：一個指令確認改完沒有把既有流程弄壞。
 
 用法（在 repo 根目錄）：
     python -m unittest discover -s tests -v
@@ -13,6 +13,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,7 @@ EXAMPLES = os.path.join(ROOT, "examples")
 
 READ_ESTIMATE = os.path.join(SKILLS, "create-agents", "scripts", "read_estimate.py")
 INIT_PROGRESS = os.path.join(SKILLS, "create-agents", "scripts", "init_progress.py")
+GIT_GATE = os.path.join(SKILLS, "create-agents", "scripts", "git_gate.py")
 BUILD_TODO = os.path.join(SKILLS, "create-todo", "scripts", "build_todo.py")
 CHECK_TODO = os.path.join(SKILLS, "create-todo", "scripts", "check_todo.py")
 READ_EXCEL = os.path.join(SKILLS, "read-excel", "scripts", "read_excel.py")
@@ -186,6 +188,111 @@ class InitProgressTest(TempDirCase):
         self.assertIn("覆蓋率：1 / 4 項已完成", text)
         orphan = text[text.index("估算表已無此項"):]
         self.assertIn("temp/ 自動清理", orphan)
+
+
+class GitGateTest(TempDirCase):
+    """git_gate.py：在暫存目錄建一個專案 repo，走一輪 preflight → 原子提交 → hook 擋下 → 回溯。"""
+
+    def setUp(self):
+        super().setUp()
+        if not shutil.which("git"):
+            self.skipTest("沒有 git")
+        self.repo = self.path("proj")
+        os.makedirs(os.path.join(self.repo, "doc"))
+        os.makedirs(os.path.join(self.repo, "data"))
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "user.name", "test")
+        self.git("config", "core.autocrlf", "false")
+        self.ok(INIT_PROGRESS, MD_EXAMPLE, "--out", self.file("progress.md"), "--date", "2026-01-01")
+        self.put(".gitignore", "data/\n")
+        self.put("AGENTS.md", "# AGENTS\n")
+        self.gate("install-hooks")
+        self.git("add", ".gitignore", "AGENTS.md", "progress.md", ".githooks")
+        self.git("commit", "-q", "-m", "[init] 技能產出初始檔案")
+
+    def file(self, name):
+        return os.path.join(self.repo, name)
+
+    def put(self, name, text):
+        with open(self.file(name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def git(self, *args):
+        p = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=self.repo, capture_output=True,
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        return p.returncode, (p.stdout + p.stderr).decode("utf-8", errors="replace")
+
+    def gate(self, *args, expect=0):
+        code, out = run(GIT_GATE, "--repo", self.repo, *args)
+        self.assertEqual(code, expect, out)
+        return out
+
+    def set_status(self, no, status, done):
+        with open(self.file("progress.md"), encoding="utf-8") as f:
+            text = f.read()
+        text = re.sub(r"^\| %s \| ([^|]+?) \| [^|]+ \| [^|]* \|" % re.escape(no),
+                      lambda m: "| %s | %s | %s | 2026-01-02 |" % (no, m.group(1), status), text, flags=re.M)
+        text = re.sub(r"覆蓋率：\d+ / ", "覆蓋率：%d / " % done, text)
+        self.put("progress.md", text)
+
+    def test_preflight_degrades_outside_repo(self):
+        lonely = self.path("lonely")
+        os.makedirs(lonely)
+        code, out = run(GIT_GATE, "--repo", lonely, "preflight")
+        self.assertEqual(code, 2, out)
+        self.assertIn("[DEGRADE]", out)
+
+    def test_atomic_commit_then_revert(self):
+        self.assertIn("基準 commit", self.gate("preflight", "--item", "1.1"))
+        self.put("doc/1.1.md", "訂閱清單\n")
+        self.set_status("1.1", "已完成", 1)
+        self.gate("commit", "--item", "1.1", "--kind", "完成", "--summary", "訂閱確認",
+                  "--files", "doc/1.1.md", "--verified", "ok")
+        _, files = self.git("show", "--name-only", "--format=", "HEAD")
+        self.assertEqual(sorted(files.split()), ["doc/1.1.md", "progress.md"])
+        _, sha = self.git("rev-parse", "--short", "HEAD")
+        self.assertIn("1.1", self.gate("log", "--item", "1.1"))
+
+        self.gate("revert", sha.strip())
+        with open(self.file("progress.md"), encoding="utf-8") as f:
+            self.assertIn("覆蓋率：0 / 5 項已完成", f.read())
+        self.assertFalse(os.path.exists(self.file("doc/1.1.md")))
+
+    def test_blocks_data_and_secrets_without_leaving_staged_files(self):
+        self.put("data/raw.json", "{}")
+        self.put("doc/s.md", "password = Hunter2xx\n")
+        out = self.gate("commit", "--item", "1.1", "--kind", "修正", "--summary", "x",
+                        "--files", "doc/s.md", "data/raw.json", expect=1)
+        self.assertIn("data/ 是原始輸出", out)
+        out = self.gate("commit", "--item", "1.1", "--kind", "修正", "--summary", "x",
+                        "--files", "doc/s.md", expect=1)
+        self.assertIn("疑似帳密指派", out)
+        _, staged = self.git("diff", "--cached", "--name-only")
+        self.assertEqual(staged.strip(), "")
+
+    def test_hook_blocks_scope_creep_and_bad_message(self):
+        with open(self.file("progress.md"), "a", encoding="utf-8") as f:
+            f.write("| 9.9 | 偷渡項目 | 未開始 |  |  |\n")
+        self.git("add", "progress.md")
+        code, out = self.git("commit", "-q", "-m", "[1.1] 修正：順手加一列")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("不得新增估算表上沒有的列", out)
+        self.git("reset", "-q")
+        self.git("checkout", "-q", "progress.md")
+
+        self.put("doc/a.md", "a\n")
+        self.git("add", "doc/a.md")
+        code, out = self.git("commit", "-q", "-m", "update stuff")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("要以 [項次] 開頭", out)
+
+    def test_fix_commit_cannot_change_status(self):
+        self.set_status("1.2", "已完成", 1)
+        self.put("doc/1.2.md", "x\n")
+        out = self.gate("commit", "--item", "1.2", "--kind", "修正", "--summary", "x",
+                        "--files", "doc/1.2.md", expect=1)
+        self.assertIn("「修正」commit 不得改狀態", out)
 
 
 # ------------------------------------------------------------------ create-todo
