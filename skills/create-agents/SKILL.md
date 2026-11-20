@@ -58,10 +58,12 @@ xlsx 與 markdown 都能讀，依副檔名判斷。**先看輸出開頭的 ⚠�
 ### 4. 盤點可用技能，不要發明技能
 
 ```bash
-ls ~/.claude/skills/ .claude/skills/ .agents/skills/ 2>/dev/null
+ls .claude/skills/ .agents/skills/ 2>/dev/null   # 專案內
+ls ~/.claude/skills/ 2>/dev/null                 # 家目錄
 ```
 
-每個**項目分類**找一個對應技能，**只有實際裝了的才能寫進 §3「已安裝」區**。
+每個**項目分類**找一個對應技能，**只有實際裝在專案內的才能寫進 §3「已安裝」區**。
+只裝在家目錄 `~/.claude/skills/` 的不跟著專案走（clone 下來的人沒有），改列「建議安裝」並註明「本機已有」。
 本機沒有的分類，用 `npx skills find "<英文領域關鍵字>" < /dev/null` 到 skills.sh 搜一輪，
 搜到的只進「建議安裝」區，且一定要先過濾——實測搜「active directory」前五名有四個是紅隊攻擊技能。
 搜完仍沒有合適的，就在 §3 誠實寫「無對應技能，改用 X 原生工具」。
@@ -95,7 +97,7 @@ python <skill>/scripts/git_gate.py install-hooks --allow <估算表路徑> [<原
 - `.gitignore` 會自動補上 `data/`（AGENTS.md §7 的前提）與 `.claude/settings.local.json`。
 - **範圍來源與技能要跟著專案走**，換機器、換代理人才看得到同一份估算表、用同一批技能：
   - 估算表用 `--allow` 寫進 `.githooks/gate.json`。估算表在專案目錄外時，先複製進 `context/` 再指給 `--allow`，AGENTS.md §1 也寫這個專案內的路徑。
-  - **專案內既有的原始需求文件也是範圍來源，預設一起進版控、不用另問**：估算表是從它整理出來的條列清單（`create-estimate` 的輸入，例：`context/<proj>.task.md`）、會議記錄、客戶需求信、SOW 等。它們是「表上為什麼有這一項」的原始紀錄，跟估算表一起放進 `--allow`（可一次給多個路徑），在 `[init]` 一起提交。開始前先 `ls context/` 盤點，把清單在步驟 3 那一輪告知使用者即可。
+  - **專案內既有的原始需求文件也是範圍來源，預設一起進版控、不用另問**：估算表是從它整理出來的條列清單（`create-estimate` 的輸入，例：`context/<proj>-需求.md`；別和它產出的估算表 `context/<proj>-task.md` 搞混）、會議記錄、客戶需求信、SOW 等。它們是「表上為什麼有這一項」的原始紀錄，跟估算表一起放進 `--allow`（可一次給多個路徑），在 `[init]` 一起提交。開始前先 `ls context/` 盤點，把清單在步驟 3 那一輪告知使用者即可。
   - 只有兩種要先問：看起來含憑證或原始輸出（Config dump、指令執行結果、匯出資料——這些屬於 `data/`）、或跟範圍無關的大型二進位檔。
   - `.agents/skills/`、`skills-lock.json`、`.claude/skills/` 底下的實體目錄預設就允許進版控。
   - `.claude/skills/` 底下若是 symlink（`npx skills add` 預設會建），會被擋下不進版控——Windows clone 後會壞，或被 git 穿過連結另存一份而各自漂移。問使用者要用 `--copy` 重裝成實體目錄（建議，clone 下來就能用），還是加進 `.gitignore`、讓接手的人用 `npx skills experimental_install` 重建。
@@ -145,7 +147,7 @@ Claude Code 預設讀 `CLAUDE.md` 不讀 `AGENTS.md`。在專案根目錄補一�
 ### 9. 交付前自我檢查
 
 - [ ] §1 每一條都能指回估算表的項次，沒有表上沒有的；每個分類都有出現（含「其他」類的 PM、應變工時）
-- [ ] §3「已安裝」區的技能都真實存在；「建議安裝」區分開列，每條附安裝指令（無 `-g`、無預加 `--agent`）、安裝數與本案限制
+- [ ] §3「已安裝」區的技能都真實存在於專案內（`.claude/skills/`、`.agents/skills/`），只在家目錄的已改列建議；「建議安裝」區分開列，每條附安裝指令（無 `-g`、無預加 `--agent`）、安裝數與本案限制
 - [ ] §5 分層對得上 §1 分類；§6 的工具都能在備註欄找到出處
 - [ ] §10 的安全基調符合使用者確認過的作業性質
 - [ ] §11 是這個專案真的能執行的動作（沒有 CI 的專案不要寫「跑 npm test」）

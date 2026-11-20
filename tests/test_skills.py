@@ -397,6 +397,30 @@ class CreateTodoTest(TempDirCase):
         self.assertIn("總計 330 分鐘", check)
         self.assert_reads_back(out)
 
+    def test_wrong_list_label_warns_instead_of_passing(self):
+        # 清單標籤給錯時備註裡一筆清單都找不到，不能照樣報「一致」
+        for ext, extra in ((".md", []), (".xlsx", ["--template", XLSX_EXAMPLE])):
+            out = self.path("todo" + ext)
+            self.ok(BUILD_TODO, *extra, "--spec", self.spec, "--out", out)
+            check = self.ok(CHECK_TODO, out, "--list-label", "主機")
+            self.assertIn("找不到任何「主機：」清單", check, ext)
+            self.assertIn("核對 1 筆清單", self.ok(CHECK_TODO, out), ext)
+
+    def test_xlsx_member_list_accepts_halfwidth_colon(self):
+        out = self.path("todo.xlsx")
+        self.ok(BUILD_TODO, "--template", XLSX_EXAMPLE, "--spec", self.spec, "--out", out)
+        import openpyxl
+        wb = openpyxl.load_workbook(out)
+        ws = wb.worksheets[0]
+        for row in ws.iter_rows():
+            for c in row:
+                if isinstance(c.value, str) and "帳戶：acc01" in c.value:
+                    c.value = c.value.replace("帳戶：", "帳戶: ") + "、acc04"
+        wb.save(out)
+        code, text = run(CHECK_TODO, out)
+        self.assertEqual(code, 1, text)
+        self.assertIn("數量 3／清單 4", text)
+
     def test_check_warns_when_create_agents_missing(self):
         # 把 check_todo.py 單獨放到沒有 create-agents 的地方，家目錄也指過去，模擬只裝了 create-todo
         out = self.path("todo.md")

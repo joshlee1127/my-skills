@@ -121,16 +121,19 @@ def check_markdown(path, label, create_agents=None):
     unit_min_re = re.compile(r"^-\s*(L\d)作業時間\s*[：:]\s*([\d,.]+)")
     total_re = re.compile(r"^-\s*(L\d)\s*[：:]\s*([\d,.]+)")
     # 成員清單可能是下一層條列「  - 帳戶：a、b」，也可能（備註只有這一行時）是「- 項目備註：帳戶：a、b」
-    member_re = re.compile(r"^-\s*(?:項目備註\s*[：:]\s*)?" + re.escape(label) + r"\s*[：:]\s*(.+)$")
+    member_re = re.compile(r"^-\s*(?:項目備註\s*[：:]\s*)?" + member_pattern(label) + r"(.+)$")
 
-    mism, calc_err, n_items = [], [], 0
+    mism, calc_err, n_items, n_lists = [], [], 0, 0
     cur, item = {}, None
     cat_sums, grand = [], {}
 
     def close_item():
         if item is None:
             return
+        nonlocal n_lists
         q = item.get("qty")
+        if item.get("members") is not None:
+            n_lists += 1
         if q is not None and item.get("members") is not None and item["members"] != q:
             mism.append(f"{item['no']}：數量 {num(q)}／清單 {item['members']}")
         for lvl, u in item["unit"].items():
@@ -184,7 +187,7 @@ def check_markdown(path, label, create_agents=None):
             item["members"] = len([x for x in m.group(1).split("、") if x.strip()])
     close_item()
 
-    rec("OK" if not mism else "FAIL", f"{n_items} 項；數量與{label}清單" + ("一致" if not mism else f"不一致：{mism}"))
+    report_members(label, n_items, n_lists, mism)
     total_l2 = grand.get("L2", 0)
     rec("OK" if not calc_err else "FAIL",
         f"驗算 L2：各類小計 {[num(x) for x in cat_sums]}，總計 {num(total_l2)} 分鐘（約 {total_l2/60:.1f} 小時）"
@@ -195,6 +198,22 @@ def check_markdown(path, label, create_agents=None):
 
 def num(v):
     return f"{v:,.0f}" if float(v).is_integer() else f"{v:,}"
+
+
+def member_pattern(label):
+    """備註裡「<清單標籤>：a、b、c」的抽取規則；xlsx 與 markdown 共用，全形／半形冒號都認。"""
+    return re.escape(label) + r"\s*[：:]\s*"
+
+
+def report_members(label, n_items, n_lists, mism):
+    """4. 數量與清單筆數。一筆清單都沒找到時給 WARN——多半是 --list-label 與 spec 的 list_label 不同。"""
+    if mism:
+        rec("FAIL", f"{n_items} 項；數量與{label}清單不一致：{mism}")
+    elif n_items and not n_lists:
+        rec("WARN", f"{n_items} 項；備註裡找不到任何「{label}：」清單，未核對數量"
+                    "（清單標籤不是「帳戶」時，用 --list-label 指定成 spec.json 的 list_label）")
+    else:
+        rec("OK", f"{n_items} 項；數量與{label}清單一致（核對 {n_lists} 筆清單）")
 
 
 def main():
@@ -251,7 +270,8 @@ def main():
 
     # 4 數量一致 & 5 Python 驗算
     label = a.list_label
-    mism, n_items = [], 0
+    mism, n_items, n_lists = [], 0, 0
+    member_re = re.compile(member_pattern(label) + r"([^\n]+)")
     cat_sums, cur, grand = [], 0, 0
     for r in range(1, ws.max_row + 1):
         task = str(ws.cell(r, cols["task"]).value or "").strip()
@@ -264,15 +284,16 @@ def main():
             continue
         n_items += 1
         note = str(ws.cell(r, cols["note"]).value or "")
-        m = re.search(label + r"：([^\n]+)", note)
+        m = member_re.search(note)
         if m:
+            n_lists += 1
             n = len([x for x in m.group(1).split("、") if x.strip()])
             if n != qty:
                 mism.append(f"{no}：數量 {qty}／清單 {n}")
         u = ws.cell(r, cols["l2u"]).value
         if isinstance(u, (int, float)):
             cur += qty * u
-    rec("OK" if not mism else "FAIL", f"{n_items} 項；數量與{label}清單" + ("一致" if not mism else f"不一致：{mism}"))
+    report_members(label, n_items, n_lists, mism)
     rec("OK", f"Python 驗算 L2：各類小計 {cat_sums}，總計 {grand:,.0f} 分鐘（約 {grand/60:.1f} 小時）")
 
     # 6 LibreOffice 重算
@@ -292,13 +313,18 @@ def main():
             wv = openpyxl.load_workbook(outp, data_only=True).worksheets[0]
             errs = [c.coordinate for row in wv.iter_rows() for c in row
                     if isinstance(c.value, str) and c.value.startswith("#")]
-            total = None
+            total_row, total = None, None
             for r in range(1, wv.max_row + 1):
                 if str(wv.cell(r, cols["task"]).value or "").strip() == "總計":
-                    total = wv.cell(r, cols["l2"]).value
-            ok = not errs and (total or 0) == grand
-            rec("OK" if ok else "FAIL",
-                f"LibreOffice 重算：錯誤值 {errs or '無'}；總計 {total}（Python {grand:,.0f}）")
+                    total_row, total = r, wv.cell(r, cols["l2"]).value
+            if total_row is None:
+                rec("FAIL", f"LibreOffice 重算：找不到「總計」列；錯誤值 {errs or '無'}")
+            else:
+                total = 0 if total is None else total  # 未填工時時總計格為空，視同 0
+                ok = (not errs and isinstance(total, (int, float))
+                      and abs(total - grand) <= 1e-6 * max(1, abs(grand)))
+                rec("OK" if ok else "FAIL",
+                    f"LibreOffice 重算：錯誤值 {errs or '無'}；總計 {total}（Python {grand:,.0f}）")
         shutil.rmtree(tmp, ignore_errors=True)
 
     check_readback(a.path, n_items, a.create_agents)

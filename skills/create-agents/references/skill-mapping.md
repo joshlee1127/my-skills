@@ -8,11 +8,20 @@
 ### 1. 先盤點實際裝了什麼
 
 ```bash
-ls ~/.claude/skills/ .claude/skills/ .agents/skills/ 2>/dev/null
+ls .claude/skills/ .agents/skills/ 2>/dev/null   # 專案內：會跟著專案進版控
+ls ~/.claude/skills/ 2>/dev/null                 # 家目錄：只有這台機器、這個使用者有
 ```
 
 也把對話中已列出的可用技能（plugin 技能、MCP 提供的能力）納入考慮。
 **只有出現在這份清單裡的技能才能寫進 §3。**
+
+兩個位置的結果要分開看：
+
+- **專案內**（`.claude/skills/`、`.agents/skills/`）有的 → 可寫進「已安裝並核可使用」。
+- **只有家目錄有**、專案內沒有的 → **不算已安裝**，改列「建議安裝」區，
+  安裝數欄可寫「本機已有」，安裝指令照下方第 5 點寫成專案範圍的 `npx skills add`。
+  它對這台機器現在的你可用，但 clone 這個 repo 的下一個人沒有它——寫進「已安裝」區，
+  §3 就指向一個別人拿不到的技能（理由見第 5 點）。
 
 ### 2. 一個分類找一個技能
 

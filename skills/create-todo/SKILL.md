@@ -3,7 +3,7 @@ name: create-todo
 description: 盤點／健檢做完後，把 doc/ 盤點文件裡的建議、限制說明、待確認事項，以及 progress.md 上延後的項次，整理成沿用原工時估算表版式的建議待辦清單（原表是 xlsx 就出 xlsx、是 markdown 就出 markdown），需要時依資深工程師估 L2 工時。使用者說「盤查完成，把建議寫成待辦清單」「把建議轉成下一階段估算表／報價草稿」「幫待辦清單估工時」時使用；產出可直接餵回 create-agents。
 ---
 
-# 盤點建議 → 待辦清單 xlsx（估算表版式）
+# 盤點建議 → 待辦清單（沿用估算表版式，xlsx 或 markdown）
 
 ## 這份檔案是做什麼用的
 
@@ -99,6 +99,9 @@ python <skill>/scripts/check_todo.py doc/<proj>-todo.xlsx [--list-label 帳戶]
 `check_todo.py` 會檢查：沒有儲存格註解、工作表名為英文、機敏關鍵字與 GUID、數量與清單筆數一致、
 Python 驗算小計／總計、（有 LibreOffice 時）另存重算確認公式無錯誤值且總計一致，
 最後**用 create-agents 的 `read_estimate.py` 讀回**，確認這份清單能直接當下一期估算表。
+
+`--list-label` 要跟 `spec.json` 的 `list_label` 一致（預設「帳戶」）；清單標籤是「主機」「share」時要指定，
+否則備註裡找不到清單，數量核對會以 WARN 略過。
 
 讀回那步會自己找 create-agents（同一個 skills 目錄 → `~/.claude/skills` → 專案的 `.claude/skills`、`.agents/skills`），
 不用自己拼路徑；裝在別處時用 `--create-agents <技能目錄>` 指定。找不到會 WARN，回報時要照實說「未驗證讀回」。
