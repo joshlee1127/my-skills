@@ -91,7 +91,7 @@ mukul975/anthropic-cybersecurity-skills@analyzing-...-abuse   466 installs
 ```markdown
 | 分類 | 建議技能 | 安裝數 | 安裝指令 | 本案用途與限制 |
 |---|---|---|---|---|
-| 4. 伺服器盤點 | `vmware-skills/vmware-aiops@vmware-aiops` | 228 | `npx skills add vmware-skills/vmware-aiops --skill vmware-aiops --copy` | 對應 4.1–4.4 的 ESXi 架構與組態盤點，**僅使用唯讀的 triage／report 功能，禁用 VM 生命週期操作** |
+| 4. 伺服器盤點 | `vmware-skills/vmware-aiops@vmware-aiops` | 228 | `npx skills add vmware-skills/vmware-aiops --skill vmware-aiops` | 對應 4.1–4.4 的 ESXi 架構與組態盤點，**僅使用唯讀的 triage／report 功能，禁用 VM 生命週期操作** |
 ```
 
 沒寫限制欄的建議不要送出去——唯讀專案掛上帶寫入能力的維運技能，限制沒寫等於沒設。
@@ -126,8 +126,8 @@ mukul975/anthropic-cybersecurity-skills@analyzing-...-abuse   466 installs
 
 代理人（或下一個接手的人）需要知道怎麼裝：
 
-- npx（預設方式）：`npx skills add <owner>/<repo> --skill <skill-name> --copy`
-  ——加 `--copy` 是讓 `.claude/skills/<skill-name>` 成為實體目錄而不是 symlink。symlink 不進版控（Windows clone 後會壞，或被 git 穿過連結另存一份而漂移），`git_gate.py` 會擋下；實體目錄才能跟著專案走。
+- npx（預設方式）：`npx skills add <owner>/<repo> --skill <skill-name>`
+  ——建議指令不加 `--copy` 等額外旗標，照來源 repo 的標準寫法。裝完若 `.claude/skills/<skill-name>` 是 symlink，提交時 `git_gate.py` 會擋下，再依 SKILL.md 步驟 6 問使用者要 `--copy` 重裝還是加進 `.gitignore`。
 - Claude Code plugin：`/plugin install <name>@<marketplace>`（僅裝進 Claude Code，其他代理人吃不到，
   只有專案明確只用 Claude Code 時才用這個）
 - 手動：複製對應資料夾到專案內的 `.claude/skills/`（與／或 `.agents/skills/`，視要相容的代理人而定），
