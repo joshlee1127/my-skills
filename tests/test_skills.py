@@ -31,6 +31,7 @@ BUILD_TODO = os.path.join(SKILLS, "create-todo", "scripts", "build_todo.py")
 CHECK_TODO = os.path.join(SKILLS, "create-todo", "scripts", "check_todo.py")
 READ_EXCEL = os.path.join(SKILLS, "read-excel", "scripts", "read_excel.py")
 BUILD_ESTIMATE = os.path.join(SKILLS, "create-estimate", "scripts", "build_estimate.py")
+INIT_PIPELINE = os.path.join(SKILLS, "issue-to-deploy", "scripts", "init_pipeline.py")
 DECK_UTILS_DIR = os.path.join(SKILLS, "freedom-reports", "scripts")
 PPTX_TEMPLATE = os.path.join(SKILLS, "freedom-reports", "assets", "自由系統簡報模板_2021.pptx")
 
@@ -576,6 +577,77 @@ class DeckUtilsTest(TempDirCase):
         self.assertIn("測試標題", titles)
         with open(PPTX_TEMPLATE, "rb") as a, open(copy_path, "rb") as b:
             self.assertNotEqual(a.read(), b.read())  # 改的是副本，不是母版
+
+
+class InitPipelineTest(TempDirCase):
+    WORKFLOWS = {"approve-merge.yml", "approve-release.yml", "ci.yml", "claude-fix.yml",
+                 "deploy.yml", "preview.yml"}
+
+    def setUp(self):
+        super().setUp()
+        self.write("package.json", '{"scripts": {"lint": "eslint", "build": "next build"}}')
+        self.write("package-lock.json", "{}")
+
+    def init(self, *extra, approver="example-user"):
+        return run(INIT_PIPELINE, "--approver", approver, "--vercel-project", "demo",
+                   "--preview-alias", "demo-develop.vercel.app", "--out", self.tmp, *extra)
+
+    def text(self, *parts):
+        with open(os.path.join(self.tmp, *parts), encoding="utf-8") as f:
+            return f.read()
+
+    def assert_nothing_written(self):
+        self.assertFalse(os.path.exists(self.path(".github")))
+        self.assertFalse(os.path.exists(self.path("deploy.md")))
+
+    def test_renders_everything(self):
+        code, out = self.init("--preview-url", "https://preview.example.com")
+        self.assertEqual(code, 0, out)
+        names = set(os.listdir(os.path.join(self.tmp, ".github", "workflows")))
+        self.assertEqual(names, self.WORKFLOWS)
+        for name in names:
+            self.assertNotRegex(self.text(".github", "workflows", name), r"__[A-Z_]+__")
+        self.assertNotRegex(self.text("deploy.md"), r"__[A-Z_]+__")
+        for name in ("approve-merge.yml", "approve-release.yml"):
+            self.assertIn("review.user.login == 'example-user'", self.text(".github", "workflows", name))
+        self.assertIn("https://preview.example.com", self.text(".github", "workflows", "preview.yml"))
+        self.assertIs(json.loads(self.text("vercel.json"))["git"]["deploymentEnabled"], False)
+
+    def test_keeps_safety_design(self):
+        self.assertEqual(self.init()[0], 0)
+        deploy = self.text(".github", "workflows", "deploy.yml")
+        self.assertNotRegex(deploy, r"(?m)^  push:")  # 直接推 main 不能上線
+        self.assertNotRegex(self.text(".github", "workflows", "claude-fix.yml"), r"(?m)^\s+github_token:")
+        self.assertIn("--match-head-commit", self.text(".github", "workflows", "approve-merge.yml"))
+        self.assertIn("--match-head-commit", self.text(".github", "workflows", "approve-release.yml"))
+
+    def test_merges_existing_vercel_json(self):
+        self.write("vercel.json", '{"framework": "nextjs", "git": {"exampleKey": 1}}')
+        self.assertEqual(self.init()[0], 0)
+        data = json.loads(self.text("vercel.json"))
+        self.assertEqual(data["framework"], "nextjs")
+        self.assertEqual(data["git"], {"exampleKey": 1, "deploymentEnabled": False})
+
+    def test_existing_file_blocks_all_writes(self):
+        self.write("deploy.md", "手寫內容")
+        code, out = self.init()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.text("deploy.md"), "手寫內容")
+        self.assertFalse(os.path.exists(self.path(".github")))
+        self.assertEqual(self.init("--force")[0], 0)
+
+    def test_bad_input_and_dry_run_write_nothing(self):
+        self.assertEqual(self.init(approver="a' || true || 'b")[0], 1)
+        self.assertEqual(self.init("--model", "claude-x\n--evil")[0], 1)
+        self.assertEqual(self.init("--dry-run")[0], 0)
+        self.assert_nothing_written()
+
+    def test_requires_npm_project(self):
+        os.remove(self.path("package-lock.json"))
+        code, out = self.init()
+        self.assertEqual(code, 1)
+        self.assertIn("package-lock.json", out)
+        self.assert_nothing_written()
 
 
 if __name__ == "__main__":
