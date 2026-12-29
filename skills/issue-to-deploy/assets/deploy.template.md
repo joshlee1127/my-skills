@@ -67,9 +67,9 @@ PR 會自動執行 CI（lint 與 build）。接著二選一：
 | `approve-release.yml` | 審查者 approve 上線 PR | CI、合併、呼叫 `deploy.yml` |
 | `deploy.yml` | 審查者 merge 進 `main` 的 PR、被呼叫、手動 | 部署正式環境 |
 
-部署都在 GitHub Actions 上執行 `vercel build`，再用 `vercel deploy --prebuilt` 上傳結果。Vercel 內建的 Git 自動部署已在 `vercel.json` 關閉，避免重複部署。
+部署都在 GitHub Actions 上執行 `vercel build`，再用 `vercel deploy --prebuilt` 上傳結果。__GIT_DEPLOY_NOTE__
 
-直接推送到 `main` 不會觸發部署，這是刻意的設計。
+直接推送到 `main` 不會觸發 `deploy.yml`，這是刻意的設計。
 
 ## 手動部署
 

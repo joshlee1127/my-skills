@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把 assets/ 的範本代入專案設定，寫進專案的 .github/workflows/、vercel.json、deploy.md。
+"""把 assets/ 的範本代入專案設定，寫進專案的 .github/workflows/ 與 deploy.md。
 
 用法（在專案根目錄）：
     python init_pipeline.py --approver <GitHub 帳號> --vercel-project <專案名稱> \
         --preview-alias <名稱>.vercel.app [--preview-url https://…] [--prod-url https://…] \
-        [--model claude-opus-5-6] [--node-version 26] [--vercel-cli 69] [--out .] [--force] [--dry-run]
+        [--model claude-opus-5-6] [--node-version 26] [--vercel-cli 69] [--out .] \
+        [--disable-git-deploy] [--force] [--dry-run]
+
+預設不碰 vercel.json，Vercel 原本的 Git 自動部署照常運作。新專案才直接加 --disable-git-deploy；
+現有專案等新流程驗證過再關閉（見 SKILL.md「導入現有專案」）。
 
 只寫本機檔案：不 commit、不 push、不碰 GitHub 與 Vercel。
 先檢查全部條件才開始寫，任何一項不符就什麼都不寫。只用標準函式庫。
@@ -58,16 +62,19 @@ def check_package(out):
     return errors
 
 
-def vercel_json(out):
-    """保留既有設定，只關掉 Git 自動部署。"""
+GIT_DEPLOY_OFF = "Vercel 內建的 Git 自動部署已在 `vercel.json` 關閉，避免重複部署。"
+GIT_DEPLOY_ON = ("**Vercel 內建的 Git 自動部署尚未由這套流程關閉**，切換完成前，同一個 commit 可能會部署兩次，"
+                 "直接推送到 `main` 也可能更新正式網站。")
+
+
+def load_vercel_json(out):
     path = os.path.join(out, "vercel.json")
     data = {"$schema": "https://openapi.vercel.sh/vercel.json"}
     if os.path.isfile(path):
         data = json.loads(read(path))
         if not isinstance(data, dict) or not isinstance(data.get("git", {}), dict):
             raise ValueError("內容不是預期的物件")
-    data.setdefault("git", {})["deploymentEnabled"] = False
-    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    return data
 
 
 def main():
@@ -81,6 +88,8 @@ def main():
     ap.add_argument("--node-version", default="26")
     ap.add_argument("--vercel-cli", default="69")
     ap.add_argument("--out", default=".")
+    ap.add_argument("--disable-git-deploy", action="store_true",
+                    help="在 vercel.json 關閉 Vercel 的 Git 自動部署（保留其他設定）；預設不碰")
     ap.add_argument("--force", action="store_true", help="覆寫已存在的 workflow 與 deploy.md")
     ap.add_argument("--dry-run", action="store_true", help="只檢查並列出會寫的檔案")
     a = ap.parse_args()
@@ -91,7 +100,16 @@ def main():
               for k, (rule, hint) in RULES.items() if not re.fullmatch(rule, getattr(a, k))]
     errors += check_package(a.out)
 
+    git_deploy_off = a.disable_git_deploy
+    vercel = {}
+    try:
+        vercel = load_vercel_json(a.out)
+        git_deploy_off = git_deploy_off or vercel.get("git", {}).get("deploymentEnabled") is False
+    except ValueError as e:
+        errors.append("vercel.json 無法解析：%s" % e)
+
     values = {
+        "__GIT_DEPLOY_NOTE__": GIT_DEPLOY_OFF if git_deploy_off else GIT_DEPLOY_ON,
         "__APPROVER__": a.approver, "__VERCEL_PROJECT__": a.vercel_project,
         "__PREVIEW_ALIAS__": a.preview_alias, "__PREVIEW_URL__": a.preview_url,
         "__PROD_URL__": a.prod_url, "__MODEL__": a.model,
@@ -113,10 +131,9 @@ def main():
         if os.path.exists(os.path.join(a.out, target)) and not a.force:
             errors.append("%s 已存在：確認可以覆寫後再加 --force" % target)
         files[target] = text
-    try:
-        files["vercel.json"] = vercel_json(a.out)
-    except ValueError as e:
-        errors.append("vercel.json 無法解析：%s" % e)
+    if a.disable_git_deploy:
+        vercel.setdefault("git", {})["deploymentEnabled"] = False
+        files["vercel.json"] = json.dumps(vercel, ensure_ascii=False, indent=2) + "\n"
 
     if errors:
         say("沒有寫入任何檔案：")
@@ -130,6 +147,9 @@ def main():
             with open(path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
         say(("會寫入 " if a.dry_run else "已寫入 ") + target)
+    if not git_deploy_off:
+        say("注意：沒有關閉 Vercel 的 Git 自動部署。新專案請加 --disable-git-deploy；"
+            "現有專案等新流程驗證過再關閉。")
     return 0
 
 
