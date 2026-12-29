@@ -386,12 +386,14 @@ issue 加 claude 標籤 ─▶ Claude 修復、開 PR ─▶【你 approve】─
    ─▶ 自動開上線 PR ─▶【你 approve 或 merge】─▶ main ─▶ 正式環境
 ```
 
-產出六個 GitHub Actions workflow、`vercel.json`（合併既有設定）與 `deploy.md`（流程、還原、疑難排解）。
+產出六個 GitHub Actions workflow 與 `deploy.md`（流程、還原、疑難排解）。
+
+預設不碰 `vercel.json`，原本的 Vercel Git 自動部署照常運作：**現有專案**先驗證新流程再切換，步驟見 SKILL.md 的「導入現有專案」。**新專案**加上 `--disable-git-deploy` 直接關閉，避免重複部署。
 
 ```bash
 # 在專案根目錄執行；先用 --dry-run 看會寫哪些檔案
 python skills/issue-to-deploy/scripts/init_pipeline.py --approver <GitHub 帳號> \
-  --vercel-project <專案> --preview-alias <專案>-develop-<team>.vercel.app --dry-run
+  --vercel-project <專案> --preview-alias <專案>-develop-<team>.vercel.app --dry-run   # 新專案再加 --disable-git-deploy
 ```
 
 腳本只寫本機檔案，不 commit、不 push。安裝 Claude GitHub App、產生兩個 token、按 approve 都要自己來，技能不會代勞，也不會要你把 token 貼進對話。
@@ -531,7 +533,7 @@ my-skills/
 ├── skills/issue-to-deploy/
 │   ├── SKILL.md                      # issue → 修復 → 測試 → 上線的建置步驟、驗證方式與設計理由
 │   ├── scripts/
-│   │   └── init_pipeline.py          # 範本 + 專案設定 → workflow、vercel.json、deploy.md（不覆寫既有檔案）
+│   │   └── init_pipeline.py          # 範本 + 專案設定 → workflow、deploy.md（不覆寫既有檔案，預設不關自動部署）
 │   └── assets/
 │       ├── deploy.template.md        # 部署說明文件範本
 │       └── workflows/                # 六個 GitHub Actions workflow 範本
@@ -568,7 +570,7 @@ python -m unittest discover -s tests -v
 - `build_estimate.py`：md 與 xlsx 產出後能被讀回成估算表、沒寫的數量不會被補、重複項次／非數字數量／帳密值會被擋下
 - `read_excel.py`：列工作表、傾印 JSON
 - `deck_utils.py`：在模板副本上複製、新增、刪除投影片後存檔重開（沒裝 python-pptx 時自動略過）
-- `init_pipeline.py`：產出沒有殘留欄位、保留既有 `vercel.json` 設定、檔案已存在或參數格式不對時什麼都不寫
+- `init_pipeline.py`：產出沒有殘留欄位、預設不碰 `vercel.json`、關閉自動部署時保留其他設定、檔案已存在或參數格式不對時什麼都不寫
 
 需要 openpyxl；`check_todo.py` 找得到 LibreOffice 時會順便跑公式重算，找不到只會是 WARN、不影響測試結果。
 測試只讀 `examples/` 的假資料，不讀 `context/`——那是客戶資料、不進版控，CI 或別人 clone 下來也跑得動。
