@@ -17,6 +17,8 @@ issue 加 claude 標籤 ─▶ Claude 修復、開 PR 到 develop ─▶【人 a
 
 ## 流程
 
+以下以新專案為準。專案已經在線上、或已有部署流程時，**先讀「導入現有專案」**，步驟順序不同。
+
 ### 1. 查現況
 
 ```bash
@@ -52,11 +54,14 @@ Vercel CLI 主版號、Vercel 支援的 Node.js 版本、模型 ID。
 ```bash
 python <技能路徑>/scripts/init_pipeline.py --approver <帳號> --vercel-project <專案> \
   --preview-alias <專案>-develop-<team>.vercel.app \
-  --preview-url https://<測試網域> --prod-url https://<正式網域> --dry-run
+  --preview-url https://<測試網域> --prod-url https://<正式網域> --disable-git-deploy --dry-run
 ```
 
 看過 `--dry-run` 的結果再拿掉它執行。檔案已存在時腳本會拒絕，先看過既有內容、
-問過使用者才用 `--force`。`vercel.json` 是合併，不會蓋掉既有設定。
+問過使用者才用 `--force`。
+
+`--disable-git-deploy` 會在 `vercel.json` 關閉 Vercel 的 Git 自動部署，其他設定保留。
+**只有新專案在這一步就加**；沒加時腳本完全不碰 `vercel.json`。
 
 `--preview-alias` 是 workflow 會主動指派的 `*.vercel.app` 網址，名稱帶上 team 避免撞名。
 自訂測試網域放 `--preview-url`，並在 Vercel 把它綁到 Preview 的 `develop` 分支。
@@ -108,6 +113,60 @@ approve 和 merge 是兩條不同的路，**只測過其中一條就不能說另
 使用者說「approve 了」時，先用 `gh pr view <編號> --json reviews,mergedBy` 看實際紀錄，
 手機上很容易按成 Merge。
 
+## 導入現有專案
+
+原則：**新流程驗證過之前，不關掉原本的部署方式**。先關再驗證，中間推 `main` 就不會更新網站。
+
+### 先盤點，不改任何東西
+
+| 檢查 | 不符合時 |
+| --- | --- |
+| 用 npm、專案在 repo 根目錄 | pnpm、yarn、monorepo 要先改範本的安裝與 build 步驟 |
+| 正式分支是 `main`，而且 Vercel 的 Production Branch 也是 | 分支名稱寫死在範本裡，要先和使用者決定改名或改範本 |
+| `develop` 還不存在，或內容和 `main` 一致 | 已有未上線的內容時先問使用者，不要覆蓋 |
+| 現有 workflow | 列出哪些會部署、哪些與範本同名、原本的 CI 跑哪些測試 |
+| 未合併的 PR | 目標是 `main` 的要請使用者決定改到 `develop` 或先處理完 |
+| build 用到的環境變數（`vercel env ls`） | Sensitive 變數可能無法由 `vercel pull` 取得，要另外設成 GitHub secrets 並傳給 build |
+| Preview 環境連到哪個資料庫、誰執行 migration | 測試環境連到正式資料庫時先停下來；範本不處理 migration |
+
+把結果和會變動的地方告訴使用者，同意後再動手。
+
+### 步驟
+
+1. **準備遠端設定**：完成第 5 步的 variables、標籤與 Actions 權限，以及第 6 步的 App 與 secrets。
+   從 `main` 建立 `develop` 並推送。預設分支改成 `develop` 會影響其他協作者，先說明再改。
+2. **產生檔案**：開分支執行腳本，**不加 `--disable-git-deploy`**。有同名檔案時不要用 `--force`，
+   把 `package.json`、`package-lock.json`、`vercel.json`（如果有）複製到暫存資料夾，用 `--out` 產生在那裡再手動合併。
+   原本 CI 的測試要併進 `ci.yml`，合併前的檢查才會包含它們；
+   `ci.yml` 必須保留 `workflow_call` 與 `workflow_dispatch`。
+3. **避免重複部署**：原本就用 Actions 部署的，讓舊 workflow 不要監聽 `develop`，正式環境的部分先留著。
+   Vercel 的 Git 自動部署會讓 `develop` 多部署一次，過渡期可以接受。
+4. **驗證測試環境**：發 PR 到 `develop`，由使用者合併，再走第 7 步的第 2、3 項。
+   這段期間**不要合併上線 PR，也不要執行 `deploy.yml`**：它會直接更新正式網站。
+5. **預演正式 build**：在本機的 `main` 執行，確認正式環境的變數齊全，且不會切換正式網域：
+
+   ```bash
+   vercel pull --yes --environment=production
+   vercel build --prod
+   vercel deploy --prebuilt --prod --skip-domain
+   ```
+
+   這個部署用的是正式環境的變數與資料庫，只檢查頁面，不要做會寫入資料的操作。
+   本機通過不代表 Actions 一定通過，Sensitive 變數與作業系統都可能不同。
+6. **切換**：記下目前的正式部署網址（`vercel ls <專案> --environment production`），再發一個 PR 到 `develop`：
+   - `vercel.json` 加上 `"git": { "deploymentEnabled": false }`，保留其他設定
+   - 停用舊的正式部署 workflow
+   - 把 `deploy.md` 裡「尚未由這套流程關閉」那句改成已關閉
+
+   合併後，由使用者 approve 或 merge 上線 PR。設定跟著 commit 走，所以 `main` 在這次上線之前仍維持原本的部署方式。
+7. **確認**：正式網站是新版本、同一個 commit 只部署一次。確認後才刪除舊的 workflow 檔案。
+
+### 切換失敗時
+
+- **網站壞了**：`vercel rollback <剛才記下的網址>`。修好後要執行 `vercel promote <新的部署網址>`，網站才會更新。
+- **部署沒成功、網站還是舊版**：不用 rollback，看 Actions 的錯誤，修好後重跑。
+- **要退回原本的流程**：還原切換那個 PR，並讓它進到 `main`；Git 自動部署與舊 workflow 就會恢復。
+
 ## 尚未實際跑過的部分
 
 範本取自一個實際運作的專案（個人帳號、私有 repo、Next.js）。以下幾項寫好了但還沒有實際執行過，
@@ -118,6 +177,7 @@ approve 和 merge 是兩條不同的路，**只測過其中一條就不能說另
 - `preview.yml` 找不到 `main` 時的錯誤訊息。
 - 以參數指定審查者，包括 repo 屬於組織的情況。原專案是比對 repo 擁有者。
 - 在全新的 repo 從頭走完整套步驟。
+- 「導入現有專案」的整個流程。
 
 ## 改範本前要知道的事
 

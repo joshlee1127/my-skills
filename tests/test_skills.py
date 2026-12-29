@@ -601,7 +601,7 @@ class InitPipelineTest(TempDirCase):
         self.assertFalse(os.path.exists(self.path("deploy.md")))
 
     def test_renders_everything(self):
-        code, out = self.init("--preview-url", "https://preview.example.com")
+        code, out = self.init("--preview-url", "https://preview.example.com", "--disable-git-deploy")
         self.assertEqual(code, 0, out)
         names = set(os.listdir(os.path.join(self.tmp, ".github", "workflows")))
         self.assertEqual(names, self.WORKFLOWS)
@@ -623,10 +623,28 @@ class InitPipelineTest(TempDirCase):
 
     def test_merges_existing_vercel_json(self):
         self.write("vercel.json", '{"framework": "nextjs", "git": {"exampleKey": 1}}')
-        self.assertEqual(self.init()[0], 0)
+        self.assertEqual(self.init("--disable-git-deploy")[0], 0)
         data = json.loads(self.text("vercel.json"))
         self.assertEqual(data["framework"], "nextjs")
         self.assertEqual(data["git"], {"exampleKey": 1, "deploymentEnabled": False})
+
+    def test_git_deploy_untouched_by_default(self):
+        code, out = self.init()
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(self.path("vercel.json")))
+        self.assertIn("--disable-git-deploy", out)
+        self.assertIn("尚未由這套流程關閉", self.text("deploy.md"))
+        original = '{"framework":"nextjs"}'
+        self.write("vercel.json", original)
+        self.assertEqual(self.init("--force")[0], 0)
+        self.assertEqual(self.text("vercel.json"), original)
+
+    def test_already_disabled_git_deploy_is_recognised(self):
+        self.write("vercel.json", '{"git": {"deploymentEnabled": false}}')
+        code, out = self.init()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("注意", out)
+        self.assertIn("已在 `vercel.json` 關閉", self.text("deploy.md"))
 
     def test_existing_file_blocks_all_writes(self):
         self.write("deploy.md", "手寫內容")
