@@ -1,0 +1,49 @@
+name: 部署到 Vercel
+
+# 你按 Merge 合併進 main 時部署；approve 的情況由 approve-release.yml 呼叫
+# 刻意不監聽 push：直接推 main 不會上線
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      VERCEL_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+
+jobs:
+  production:
+    # 由 PR 合併觸發時，只有指定審查者本人合併的才部署
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.merged == true &&
+      github.event.pull_request.merged_by.login == '__APPROVER__')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: __NODE_VERSION__
+          cache: npm
+      - run: npm install --global vercel@__VERCEL_CLI__
+      - name: Build and deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          vercel pull --yes --environment=production
+          vercel build --prod
+          vercel deploy --prebuilt --prod

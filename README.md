@@ -2,7 +2,7 @@
 
 給 Claude Code 用的 Agent Skills 倉庫。
 
-目前收錄六個技能：
+目前收錄七個技能：
 
 - **[create-estimate](skills/create-estimate/)** — 把任何條列式的工作項目（會議記錄、Email、客戶需求、訊息）整理成 `create-agents` 讀得懂的標準工時估算表（markdown 或 xlsx），產出後自動用 `read_estimate.py` 讀回驗證。只做格式轉換，不新增項目、不自己編數量／工時／驗收。
 - **[create-agents](skills/create-agents/)** — 把工時估算表轉成該專案專用的 `AGENTS.md` 與 `progress.md`，並補一份 `CLAUDE.md`（匯入 `AGENTS.md`）讓 Claude Code 也讀得到同一份邊界；再裝上 git 控管閘門（開始前檢查、原子提交、提交前驗證 hook、回溯），讓每個「已完成」都有 commit 當證據。
@@ -10,6 +10,7 @@
 - **[create-todo](skills/create-todo/)** — 盤點／健檢做完後，把盤點文件裡的建議、限制說明、待確認事項，以及 `progress.md` 上延後的項次，整理成沿用原工時估算表版式的待辦清單（原表 xlsx 就出 xlsx、markdown 就出 markdown），可直接當下一階段的報價草稿，也能再餵回 `create-agents`。
 - **[freedom-reports](skills/freedom-reports/)** — 用自由系統的官方簡報模板產出 PPTX，帶公司配色/字型/頁尾頁碼，以及一整套可重複使用的 IT/網路圖示與兩張拓樸圖範例，用來畫架構圖；也能把 `create-agents` 流程的盤點成果（`doc/`、`progress.md`）做成健檢報告簡報。腳本與其他技能互不依賴，需要另外安裝。
 - **[incident-closure](skills/incident-closure/)** — 依專案內現有檔案（`progress.md`、`doc/`、`context/`、git log）整理簡易結案紀錄，固定五段：問題與通報、系統現況盤查、故障隔離與診斷、修復行動、事後總結。不論案子是否處理完都照現有資訊寫，沒資訊的段落標「尚無紀錄」；可選擇輸出在對話中或存成 `doc/<案名>-結案紀錄.md`。純 SKILL.md、沒有腳本，需要另外安裝。
+- **[issue-to-deploy](skills/issue-to-deploy/)** — 在 GitHub 與 Vercel 專案建立「issue → Claude 修復 → approve → 測試環境 → 上線 PR → 正式環境」的自動化部署流程。用取自實際專案的 GitHub Actions 範本加一支腳本產生，不從頭手寫；兩道人工關卡都由使用者自己按。只支援 npm 專案，需要另外安裝。
 
 ---
 
@@ -25,10 +26,10 @@
 
 ### 全部安裝
 
-在專案根目錄執行，一次裝齊六個技能（彼此相依的會一起到位）：
+在專案根目錄執行，一次裝齊七個技能（彼此相依的會一起到位）：
 
 ```bash
-npx skills add https://github.com/joshlee1127/my-skills.git -s create-estimate,create-agents,read-excel,create-todo,freedom-reports,incident-closure --copy
+npx skills add https://github.com/joshlee1127/my-skills.git -s create-estimate,create-agents,read-excel,create-todo,freedom-reports,incident-closure,issue-to-deploy --copy
 ```
 
 裝完把 `.agents/skills/`、`.claude/skills/`、`skills-lock.json` 提交進版控。接手的人 clone 下來就能直接用；要更新時在專案根目錄重跑同一行。用 GitHub CLI 全部安裝的寫法見方法 2。
@@ -71,6 +72,12 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s freedom-reports -
 npx skills add https://github.com/joshlee1127/my-skills.git -s incident-closure --copy
 ```
 
+`issue-to-deploy` 也跟其他技能無關，需要另外裝：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s issue-to-deploy --copy
+```
+
 ### 方法 2：gh（GitHub CLI）
 
 已經在用 GitHub CLI 的話，可以用 `gh skill install`。它預設就是專案範圍，檔案是複製而不是 symlink，裝好就能進版控。
@@ -79,13 +86,13 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s incident-closure 
 在專案根目錄執行，全部安裝：
 
 ```bash
-for s in create-estimate create-agents read-excel create-todo freedom-reports incident-closure; do
+for s in create-estimate create-agents read-excel create-todo freedom-reports incident-closure issue-to-deploy; do
   gh skill install joshlee1127/my-skills "$s" --agent claude-code
 done
 ```
 
 ```powershell
-foreach ($s in 'create-estimate', 'create-agents', 'read-excel', 'create-todo', 'freedom-reports', 'incident-closure') {
+foreach ($s in 'create-estimate', 'create-agents', 'read-excel', 'create-todo', 'freedom-reports', 'incident-closure', 'issue-to-deploy') {
   gh skill install joshlee1127/my-skills $s --agent claude-code
 }
 ```
@@ -108,14 +115,14 @@ gh skill install joshlee1127/my-skills read-excel --agent claude-code
 
 ```bash
 mkdir -p <專案>/.claude/skills
-cp -r skills/create-estimate skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports skills/incident-closure <專案>/.claude/skills/
+cp -r skills/create-estimate skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports skills/incident-closure skills/issue-to-deploy <專案>/.claude/skills/
 ```
 
 Windows PowerShell：
 
 ```powershell
 New-Item -ItemType Directory -Force "<專案>\.claude\skills" | Out-Null
-Copy-Item -Recurse skills\create-estimate, skills\create-agents, skills\read-excel, skills\create-todo, skills\freedom-reports, skills\incident-closure "<專案>\.claude\skills\"
+Copy-Item -Recurse skills\create-estimate, skills\create-agents, skills\read-excel, skills\create-todo, skills\freedom-reports, skills\incident-closure, skills\issue-to-deploy "<專案>\.claude\skills\"
 ```
 
 手動複製不會記錄來源，要更新時得重新複製；能用 npx 或 gh 就用方法 1、2。
@@ -366,6 +373,35 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s incident-closure 
 
 ---
 
+## issue-to-deploy
+
+### 解決什麼問題
+
+「開 issue → Claude 修 → 我 approve → 自動上線」講起來一句話，實際接起來有很多看不出來的坑：`GITHUB_TOKEN` 合併後不會觸發部署、機器人開的 PR 不會跑 CI、用自己的身分開 PR 就不能 approve。每次讓 AI 重寫一遍，就會再踩一遍。
+
+`issue-to-deploy` 把實際專案用的 workflow 做成範本，用腳本代入專案設定（還沒實際跑過的部分列在 SKILL.md）：
+
+```
+issue 加 claude 標籤 ─▶ Claude 修復、開 PR ─▶【你 approve】─▶ develop ─▶ 測試環境
+   ─▶ 自動開上線 PR ─▶【你 approve 或 merge】─▶ main ─▶ 正式環境
+```
+
+產出六個 GitHub Actions workflow、`vercel.json`（合併既有設定）與 `deploy.md`（流程、還原、疑難排解）。
+
+```bash
+# 在專案根目錄執行；先用 --dry-run 看會寫哪些檔案
+python skills/issue-to-deploy/scripts/init_pipeline.py --approver <GitHub 帳號> \
+  --vercel-project <專案> --preview-alias <專案>-develop-<team>.vercel.app --dry-run
+```
+
+腳本只寫本機檔案，不 commit、不 push。安裝 Claude GitHub App、產生兩個 token、按 approve 都要自己來，技能不會代勞，也不會要你把 token 貼進對話。
+
+需要 Python 3.8+、Node.js 與 npm、已登入的 [GitHub CLI](https://cli.github.com/) 和 Vercel CLI。
+
+細節見 [skills/issue-to-deploy/SKILL.md](skills/issue-to-deploy/SKILL.md)。
+
+---
+
 ## 使用
 
 ### 在 Claude Code 裡
@@ -492,6 +528,13 @@ my-skills/
 │       └── 自由系統簡報模板_2021.pptx  # 公司官方模板（只複製，不直接編輯）
 ├── skills/incident-closure/
 │   └── SKILL.md                      # 專案檔案 → 五段式簡易結案紀錄（對話或 doc/<案名>-結案紀錄.md）
+├── skills/issue-to-deploy/
+│   ├── SKILL.md                      # issue → 修復 → 測試 → 上線的建置步驟、驗證方式與設計理由
+│   ├── scripts/
+│   │   └── init_pipeline.py          # 範本 + 專案設定 → workflow、vercel.json、deploy.md（不覆寫既有檔案）
+│   └── assets/
+│       ├── deploy.template.md        # 部署說明文件範本
+│       └── workflows/                # 六個 GitHub Actions workflow 範本
 ├── examples/
 │   ├── AWS健檢工時估算(範例假資料).xlsx  # 可直接試跑的假資料估算表（xlsx）
 │   └── Azure儲存體健檢工時估算(範例假資料).md  # 同上（markdown 格式）
@@ -525,6 +568,7 @@ python -m unittest discover -s tests -v
 - `build_estimate.py`：md 與 xlsx 產出後能被讀回成估算表、沒寫的數量不會被補、重複項次／非數字數量／帳密值會被擋下
 - `read_excel.py`：列工作表、傾印 JSON
 - `deck_utils.py`：在模板副本上複製、新增、刪除投影片後存檔重開（沒裝 python-pptx 時自動略過）
+- `init_pipeline.py`：產出沒有殘留欄位、保留既有 `vercel.json` 設定、檔案已存在或參數格式不對時什麼都不寫
 
 需要 openpyxl；`check_todo.py` 找得到 LibreOffice 時會順便跑公式重算，找不到只會是 WARN、不影響測試結果。
 測試只讀 `examples/` 的假資料，不讀 `context/`——那是客戶資料、不進版控，CI 或別人 clone 下來也跑得動。

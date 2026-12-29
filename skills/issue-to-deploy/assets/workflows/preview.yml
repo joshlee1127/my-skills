@@ -1,0 +1,93 @@
+name: 部署 develop 到 Vercel Preview
+
+# push：你自己合併 PR 或推送到 develop 時觸發
+# workflow_call：approve-merge.yml 用 GITHUB_TOKEN 合併不會觸發 push，所以由它直接呼叫
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      VERCEL_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-deploy
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      PREVIEW_DOMAIN: __PREVIEW_ALIAS__
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: __NODE_VERSION__
+          cache: npm
+      - run: npm install --global vercel@__VERCEL_CLI__
+      - name: Build and deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          vercel pull --yes --environment=preview
+          vercel build
+          url=$(vercel deploy --prebuilt)
+          # 固定網址，永遠指向最新的 develop
+          vercel alias set "$url" "$PREVIEW_DOMAIN" --scope "$VERCEL_ORG_ID"
+          echo "測試網址：__PREVIEW_URL__" >> "$GITHUB_STEP_SUMMARY"
+
+  release-pr:
+    needs: preview
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: 開啟或更新 develop → main 的上線 PR
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/$GH_REPO/branches/main" --silent; then
+            echo "::error::找不到 main 分支，可能被 Delete branch 刪掉了。還原方式見 deploy.md"
+            exit 1
+          fi
+          commits=$(gh api "repos/$GH_REPO/compare/main...develop" \
+            --jq '.commits[] | select(.parents | length == 1) | "- " + (.commit.message | split("\n")[0])')
+          if [ -z "$commits" ]; then
+            echo "develop 沒有尚未上線的內容"
+            exit 0
+          fi
+          {
+            echo "## 這次上線的內容"
+            echo "$commits"
+            echo
+            echo "測試網址：__PREVIEW_URL__"
+            echo
+            echo "確認後按 **Approve**（自動合併並部署），或按 **Merge**（選 Create a merge commit）。合併後不要刪除 develop。"
+          } > body.md
+          pr=$(gh pr list --base main --head develop --state open --json number --jq '.[0].number // empty')
+          if [ -n "$pr" ]; then
+            gh api -X PATCH "repos/$GH_REPO/pulls/$pr" -F body=@body.md --silent
+          else
+            url=$(gh pr create --base main --head develop --title "上線：develop → main" --body-file body.md)
+            pr=${url##*/}
+          fi
+          # reviewer 只影響通知，失敗不該讓流程中斷
+          gh api -X POST "repos/$GH_REPO/pulls/$pr/requested_reviewers" -f "reviewers[]=__APPROVER__" --silent \
+            || echo "::warning::無法把 __APPROVER__ 設為 reviewer"
+          # GITHUB_TOKEN 建立或更新的 PR 不會自動觸發 CI，所以主動執行
+          gh workflow run ci.yml --ref develop
