@@ -32,6 +32,7 @@ CHECK_TODO = os.path.join(SKILLS, "create-todo", "scripts", "check_todo.py")
 READ_EXCEL = os.path.join(SKILLS, "read-excel", "scripts", "read_excel.py")
 BUILD_ESTIMATE = os.path.join(SKILLS, "create-estimate", "scripts", "build_estimate.py")
 INIT_PIPELINE = os.path.join(SKILLS, "issue-to-deploy", "scripts", "init_pipeline.py")
+MIX = os.path.join(SKILLS, "video-voiceover", "scripts", "mix.mjs")
 DECK_UTILS_DIR = os.path.join(SKILLS, "freedom-reports", "scripts")
 PPTX_TEMPLATE = os.path.join(SKILLS, "freedom-reports", "assets", "自由系統簡報模板_2021.pptx")
 
@@ -666,6 +667,43 @@ class InitPipelineTest(TempDirCase):
         self.assertEqual(code, 1)
         self.assertIn("package-lock.json", out)
         self.assert_nothing_written()
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("node"), "需要 ffmpeg 與 node")
+class MixVoiceoverTest(TempDirCase):
+    """video-voiceover 的混音：用產生的測試音代替旁白，不連網、不需要語音模型。"""
+
+    def setUp(self):
+        super().setUp()
+        os.mkdir(self.path("voice"))
+        self.ff("-f", "lavfi", "-i", "color=c=black:s=320x180:r=10:d=6", "-pix_fmt", "yuv420p", self.path("picture.mp4"))
+        self.ff("-f", "lavfi", "-i", "sine=f=220:d=6", self.path("music.wav"))
+        self.ff("-f", "lavfi", "-i", "sine=f=500:d=2", self.path("voice/a.wav"))
+
+    def ff(self, *args):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True)
+
+    def mix(self, line, out="out.mp4"):
+        self.write("voiceover.json", json.dumps({"duration": 6, "picture": "picture.mp4", "music": "music.wav", "voice": {},
+                                                  "lines": [dict({"id": "a", "start": 1, "end": 5, "text": "測試"}, **line)]}))
+        r = subprocess.run(["node", MIX, self.path("voiceover.json"), self.path(out)], capture_output=True, text=True, encoding="utf-8")
+        return r.returncode, r.stdout + r.stderr
+
+    def test_pause_moves_the_end(self):
+        code, out = self.mix({})
+        self.assertEqual(code, 0, out)
+        self.assertIn("a  1.4–3.4s", out)
+        self.assertIn("成品 6.0s", out)
+        self.assertIn("a  1.4–3.9s", self.mix({"pauses": [{"at": 1, "add": 0.5}]})[1])
+        self.assertIn("a  1.4–2.9s", self.mix({"pauses": [{"at": 1, "add": -0.5}]})[1])
+
+    def test_warns_when_line_is_too_long(self):
+        self.assertIn("太長", self.mix({"end": 3})[1])
+
+    def test_never_overwrites_the_picture(self):
+        size = os.path.getsize(self.path("picture.mp4"))
+        self.assertEqual(self.mix({}, "picture.mp4")[0], 1)
+        self.assertEqual(os.path.getsize(self.path("picture.mp4")), size)
 
 
 if __name__ == "__main__":
