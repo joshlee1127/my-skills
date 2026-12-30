@@ -1,0 +1,2 @@
+# Windows 上也維持 LF，否則 bash 無法執行
+*.sh text eol=lf

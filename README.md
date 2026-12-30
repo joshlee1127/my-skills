@@ -2,7 +2,7 @@
 
 給 Claude Code 用的 Agent Skills 倉庫。
 
-目前收錄七個技能：
+目前收錄八個技能：
 
 - **[create-estimate](skills/create-estimate/)** — 把任何條列式的工作項目（會議記錄、Email、客戶需求、訊息）整理成 `create-agents` 讀得懂的標準工時估算表（markdown 或 xlsx），產出後自動用 `read_estimate.py` 讀回驗證。只做格式轉換，不新增項目、不自己編數量／工時／驗收。
 - **[create-agents](skills/create-agents/)** — 把工時估算表轉成該專案專用的 `AGENTS.md` 與 `progress.md`，並補一份 `CLAUDE.md`（匯入 `AGENTS.md`）讓 Claude Code 也讀得到同一份邊界；再裝上 git 控管閘門（開始前檢查、原子提交、提交前驗證 hook、回溯），讓每個「已完成」都有 commit 當證據。
@@ -11,6 +11,7 @@
 - **[freedom-reports](skills/freedom-reports/)** — 用自由系統的官方簡報模板產出 PPTX，帶公司配色/字型/頁尾頁碼，以及一整套可重複使用的 IT/網路圖示與兩張拓樸圖範例，用來畫架構圖；也能把 `create-agents` 流程的盤點成果（`doc/`、`progress.md`）做成健檢報告簡報。腳本與其他技能互不依賴，需要另外安裝。
 - **[incident-closure](skills/incident-closure/)** — 依專案內現有檔案（`progress.md`、`doc/`、`context/`、git log）整理簡易結案紀錄，固定五段：問題與通報、系統現況盤查、故障隔離與診斷、修復行動、事後總結。不論案子是否處理完都照現有資訊寫，沒資訊的段落標「尚無紀錄」；可選擇輸出在對話中或存成 `doc/<案名>-結案紀錄.md`。純 SKILL.md、沒有腳本，需要另外安裝。
 - **[issue-to-deploy](skills/issue-to-deploy/)** — 在 GitHub 與 Vercel 專案建立「issue → Claude 修復 → approve → 測試環境 → 上線 PR → 正式環境」的自動化部署流程。用取自實際專案的 GitHub Actions 範本加一支腳本產生，不從頭手寫；兩道人工關卡都由使用者自己按。只支援 npm 專案，需要另外安裝。
+- **[video-voiceover](skills/video-voiceover/)** — 幫影片加中文旁白：產生台灣口音女聲或離線男聲，調整語速、停頓、語調，用語音辨識檢查英文字有沒有唸錯，再配上會自動降低音量的背景音樂。線上語音會把旁白稿傳到微軟，要先取得同意；需要另外安裝。
 
 ---
 
@@ -26,10 +27,10 @@
 
 ### 全部安裝
 
-在專案根目錄執行，一次裝齊七個技能（彼此相依的會一起到位）：
+在專案根目錄執行，一次裝齊八個技能（彼此相依的會一起到位）：
 
 ```bash
-npx skills add https://github.com/joshlee1127/my-skills.git -s create-estimate,create-agents,read-excel,create-todo,freedom-reports,incident-closure,issue-to-deploy --copy
+npx skills add https://github.com/joshlee1127/my-skills.git -s create-estimate,create-agents,read-excel,create-todo,freedom-reports,incident-closure,issue-to-deploy,video-voiceover --copy
 ```
 
 裝完把 `.agents/skills/`、`.claude/skills/`、`skills-lock.json` 提交進版控。接手的人 clone 下來就能直接用；要更新時在專案根目錄重跑同一行。用 GitHub CLI 全部安裝的寫法見方法 2。
@@ -78,6 +79,12 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s incident-closure 
 npx skills add https://github.com/joshlee1127/my-skills.git -s issue-to-deploy --copy
 ```
 
+`video-voiceover` 也跟其他技能無關，需要另外裝：
+
+```bash
+npx skills add https://github.com/joshlee1127/my-skills.git -s video-voiceover --copy
+```
+
 ### 方法 2：gh（GitHub CLI）
 
 已經在用 GitHub CLI 的話，可以用 `gh skill install`。它預設就是專案範圍，檔案是複製而不是 symlink，裝好就能進版控。
@@ -86,13 +93,13 @@ npx skills add https://github.com/joshlee1127/my-skills.git -s issue-to-deploy -
 在專案根目錄執行，全部安裝：
 
 ```bash
-for s in create-estimate create-agents read-excel create-todo freedom-reports incident-closure issue-to-deploy; do
+for s in create-estimate create-agents read-excel create-todo freedom-reports incident-closure issue-to-deploy video-voiceover; do
   gh skill install joshlee1127/my-skills "$s" --agent claude-code
 done
 ```
 
 ```powershell
-foreach ($s in 'create-estimate', 'create-agents', 'read-excel', 'create-todo', 'freedom-reports', 'incident-closure', 'issue-to-deploy') {
+foreach ($s in 'create-estimate', 'create-agents', 'read-excel', 'create-todo', 'freedom-reports', 'incident-closure', 'issue-to-deploy', 'video-voiceover') {
   gh skill install joshlee1127/my-skills $s --agent claude-code
 }
 ```
@@ -115,14 +122,14 @@ gh skill install joshlee1127/my-skills read-excel --agent claude-code
 
 ```bash
 mkdir -p <專案>/.claude/skills
-cp -r skills/create-estimate skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports skills/incident-closure skills/issue-to-deploy <專案>/.claude/skills/
+cp -r skills/create-estimate skills/create-agents skills/read-excel skills/create-todo skills/freedom-reports skills/incident-closure skills/issue-to-deploy skills/video-voiceover <專案>/.claude/skills/
 ```
 
 Windows PowerShell：
 
 ```powershell
 New-Item -ItemType Directory -Force "<專案>\.claude\skills" | Out-Null
-Copy-Item -Recurse skills\create-estimate, skills\create-agents, skills\read-excel, skills\create-todo, skills\freedom-reports, skills\incident-closure, skills\issue-to-deploy "<專案>\.claude\skills\"
+Copy-Item -Recurse skills\create-estimate, skills\create-agents, skills\read-excel, skills\create-todo, skills\freedom-reports, skills\incident-closure, skills\issue-to-deploy, skills\video-voiceover "<專案>\.claude\skills\"
 ```
 
 手動複製不會記錄來源，要更新時得重新複製；能用 npx 或 gh 就用方法 1、2。
@@ -402,6 +409,28 @@ python skills/issue-to-deploy/scripts/init_pipeline.py --approver <GitHub 帳號
 
 細節見 [skills/issue-to-deploy/SKILL.md](skills/issue-to-deploy/SKILL.md)。
 
+## video-voiceover
+
+### 解決什麼問題
+
+合成語音直接套上影片，常見的抱怨是太像機器人、一頓一頓、英文字唸錯，或被音樂蓋住。這個技能把實際調整過的做法寫下來，並附上腳本，不用每次重試。
+
+```
+逐字稿 ─▶ voiceover.json ─▶ speak.py 錄音 ─▶ check.py 聽寫檢查 ─▶ mix.mjs 加停頓、配樂、輸出 mp4
+```
+
+```bash
+bash skills/video-voiceover/scripts/setup.sh         # 語音工具和辨識模型，約 400 MB
+bash skills/video-voiceover/scripts/setup.sh qwen    # 要離線男聲才加，另外約 6 GB
+```
+
+- 台灣口音的聲音用 `edge-tts`（非官方工具），旁白稿會傳到微軟；離線的 Qwen3-TTS 不會，但不是台灣口音。
+- 語音辨識只能確認字有沒有唸對，自不自然還是要人聽。
+
+需要 ffmpeg、Node.js 與 [uv](https://docs.astral.sh/uv/)。
+
+細節見 [skills/video-voiceover/SKILL.md](skills/video-voiceover/SKILL.md)。
+
 ---
 
 ## 使用
@@ -537,6 +566,13 @@ my-skills/
 │   └── assets/
 │       ├── deploy.template.md        # 部署說明文件範本
 │       └── workflows/                # 六個 GitHub Actions workflow 範本
+├── skills/video-voiceover/
+│   ├── SKILL.md                      # 旁白配音流程：選聲音、讓它像人講話、修唸錯的字、混音標準
+│   └── scripts/
+│       ├── setup.sh                  # 安裝語音工具與模型（~/.cache/video-voiceover）
+│       ├── speak.py                  # voiceover.json → 逐句錄音（線上 edge／離線 qwen）
+│       ├── check.py                  # 逐句聽寫，列出長度、停頓、語調起伏
+│       └── mix.mjs                   # 加減停頓、壓低配樂、輸出影片並檢查長度與音量
 ├── examples/
 │   ├── AWS健檢工時估算(範例假資料).xlsx  # 可直接試跑的假資料估算表（xlsx）
 │   └── Azure儲存體健檢工時估算(範例假資料).md  # 同上（markdown 格式）
